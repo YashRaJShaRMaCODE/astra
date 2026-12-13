@@ -19,6 +19,12 @@ class Memory:
         self.archive = Path(archive_dir) if archive_dir else self.path.parent / "archive"
         self.facts = json.loads(self.path.read_text(encoding="utf-8")) if self.path.exists() else []
 
+    def snapshot(self):
+        """Copy the live knowledge base into the archive repo and push it (run once per start)."""
+        if self.path.exists() and self.archive.exists():
+            (self.archive / "kb-live.json").write_bytes(self.path.read_bytes())
+            backup(self.archive)
+
     def save(self):
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.path.write_text(json.dumps(self.facts, ensure_ascii=False, indent=0), encoding="utf-8")

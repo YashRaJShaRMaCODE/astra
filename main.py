@@ -169,7 +169,9 @@ def run():
     threading.Thread(target=hotkey_loop, args=(hotkey,), daemon=True).start()
     orb.show()
     orb.set_state("loading", "Waking up...")
-    ears, brain = Ears(cfg), Brain(cfg, Memory(ROOT / cfg.get("kb_file", "data/kb.json")))
+    memory = Memory(ROOT / cfg.get("kb_file", "data/kb.json"))
+    threading.Thread(target=memory.snapshot, daemon=True).start()
+    ears, brain = Ears(cfg), Brain(cfg, memory)
     orb.set_state("idle", f'Say "{cfg["name"]}" or {hotkey}')
     time.sleep(2.5)
     while True:
