@@ -1,0 +1,211 @@
+"""Ears (wake word + speech-to-text) and mouth (text-to-speech). All free."""
+import asyncio
+import io
+import json
+import queue
+import re
+import time
+import wave
+
+import numpy as np
+import webrtcvad
+
+import keys
+
+RATE, BLOCK = 16000, 4000  # 0.25 s blocks
+
+YES = ("yes", "yeah", "yep", "sure", "ok", "okay", "haan", "ha", "han", "kar do", "go ahead", "allow", "theek")
+
+
+NO = ("no", "nahi", "nahin", "mat", "don't", "dont", "cancel", "ruko", "nope")
+
+
+def is_yes(text):
+    t = " " + " ".join(re.findall(r"[a-z']+", text.lower())) + " "
+    return any(f" {w} " in t for w in YES) and not any(f" {n} " in t for n in NO)
+
+
+class Ears:
+    def __init__(self, cfg):
+        import sounddevice as sd
+        from vosk import KaldiRecognizer, Model, SetLogLevel
+
+        SetLogLevel(-1)
+        self.cfg = cfg
+        self.wake_words = [w.lower() for w in cfg["wake_words"]]
+        # Grammar-limited recognizer: only listens for the wake words -> very cheap on CPU
+        self.wake = KaldiRecognizer(Model(cfg["vosk_model"]), RATE,
+                                    json.dumps(self.wake_words + ["[unk]"]))
+        self.wake.SetWords(True)  # per-word confidence: grammar mode otherwise hears "aria" in any chatter
+        self.min_conf = cfg.get("wake_confidence", 0.6)
+        self.whisper = None  # loaded only if cloud STT fails (saves ~300 MB RAM)
+        self.q = queue.Queue()
+        self.stream = sd.RawInputStream(samplerate=RATE, blocksize=BLOCK, dtype="int16", channels=1,
+                                        callback=lambda d, *_: self.q.put(bytes(d)))
+        self.stream.start()
+        self.paused = False
+        self.vad = webrtcvad.Vad(2)
+
+    def _drain(self):
+        while not self.q.empty():
+            self.q.get_nowait()
+
+    def flush(self):
+        """Forget audio heard while Nova was talking, so she never wakes herself."""
+        self._drain()
+        self.wake.Reset()
+
+    def wait_for_wake(self, stop=lambda: False):
+        self.flush()  # drop audio + half-heard words from the last conversation
+        self.recent = []  # audio of the current utterance, so "Aria, calculator kholo" in one breath works
+        while not stop():
+            try:
+                data = self.q.get(timeout=0.3)
+            except queue.Empty:
+                continue
+            if self.paused:
+                continue
+            self.recent = (self.recent + [data])[-28:]  # last 7 s, kept across Vosk's sentence splits
+            if not self.wake.AcceptWaveform(data):
+                continue
+            res = json.loads(self.wake.Result()).get("result", [])
+            names = {w.split()[-1] for w in self.wake_words}
+            hit = [r for r in res if r["word"] in names and r["conf"] >= self.min_conf]
+            opener = hit and len(res[:res.index(hit[0])]) <= 4 and all(
+                r["word"] in ("hey", "ok", "[unk]") for r in res[:res.index(hit[0])])  # name opens the sentence
+            if any(r["word"] in names for r in res) and not opener:
+                print("wake rejected:", [(r["word"], round(r["conf"], 2)) for r in res], flush=True)
+            if opener:  # name must open the sentence; chatter mentioning it is ignored
+                print("wake:", [(r["word"], round(r["conf"], 2)) for r in res], flush=True)
+                return True
+        return False
+
+    def listen(self, on_level=lambda lvl: None, keep=False):
+        """Record until the user stops talking (WebRTC VAD endpointing), then transcribe.
+        keep=True keeps audio already buffered (user often starts talking right after "Nova")."""
+        if not keep:
+            self._drain()
+        frames = [np.frombuffer(b, dtype=np.int16) for b in getattr(self, "recent", [])] if keep else []
+        quiet, spoke, start = 0.0, bool(frames), time.time()
+        silence, limit = self.cfg["silence_seconds"], self.cfg["max_listen_seconds"]
+        while time.time() - start < limit:
+            raw = self.q.get()
+            chunk = np.frombuffer(raw, dtype=np.int16)
+            frames.append(chunk)
+            on_level(min(1.0, float(np.sqrt(np.mean(chunk.astype(np.float32) ** 2))) / 3000))
+            voiced = sum(self.vad.is_speech(raw[i:i + 960], RATE) for i in range(0, len(raw) - 959, 960))  # 30 ms frames
+            if voiced >= 3:  # >=90 ms of real speech in this 250 ms block
+                spoke, quiet = True, 0.0
+            else:
+                quiet += BLOCK / RATE
+            if (spoke and quiet >= silence) or (not spoke and time.time() - start > 6):
+                break
+        if not spoke:
+            return ""
+        return self.transcribe(np.concatenate(frames).astype(np.float32) / 32768)
+
+    def transcribe(self, audio):
+        """Best available first: Groq Whisper (fastest, Roman Hinglish) -> Deepgram -> local Whisper. Cloud steps need keys + internet."""
+        if not keys.spend("stt", self.cfg.get("stt_daily_limit", 600)):
+            return self._local(audio)
+        for fn in (self._groq, self._deepgram):
+            try:
+                text = fn(audio)
+                if text:
+                    return text
+            except Exception as e:
+                print("stt fallback:", fn.__name__, e, flush=True)
+        return self._local(audio)
+
+    @staticmethod
+    def _wav(audio):
+        buf = io.BytesIO()
+        with wave.open(buf, "wb") as w:
+            w.setnchannels(1)
+            w.setsampwidth(2)
+            w.setframerate(RATE)
+            w.writeframes((audio * 32767).astype(np.int16).tobytes())
+        return buf.getvalue()
+
+    def _deepgram(self, audio):
+        if not keys.keys("DEEPGRAM_API_KEY"):
+            return ""
+        r = keys.post("DEEPGRAM_API_KEY", "https://api.deepgram.com/v1/listen?model=nova-3&language=multi&smart_format=true",
+                      auth="Token", headers={"Content-Type": "audio/wav"}, data=self._wav(audio), timeout=10)
+        return r.json()["results"]["channels"][0]["alternatives"][0]["transcript"].strip()
+
+    def _groq(self, audio):
+        if not keys.keys("GROQ_API_KEY"):
+            return ""
+        r = keys.post("GROQ_API_KEY", "https://api.groq.com/openai/v1/audio/transcriptions", timeout=15,
+                      files={"file": ("a.wav", self._wav(audio), "audio/wav")},
+                      data={"model": "whisper-large-v3-turbo", "prompt": "Hinglish: haan yaar, gaana chalao."})
+        return r.json()["text"].strip()
+
+    def _local(self, audio):
+        if self.whisper is None:
+            from faster_whisper import WhisperModel
+            self.whisper = WhisperModel(self.cfg["whisper_model"], device="cpu", compute_type="int8", cpu_threads=4)
+        return self._whisper(audio)
+
+    def _whisper(self, audio):
+        """Hinglish-aware: let Whisper pick, but only between English and Hindi (no 'Japanese' or 'Portuguese')."""
+        kw = {"beam_size": 1, "vad_filter": True, "initial_prompt": "Haan yaar, Chrome kholo aur YouTube pe gaana chalao."}
+        segments, info = self.whisper.transcribe(audio, **kw)
+        if info.language not in ("en", "hi"):
+            probs = dict(info.all_language_probs or [])
+            segments, info = self.whisper.transcribe(audio, language=max(("en", "hi"), key=lambda k: probs.get(k, 0)), **kw)
+        return " ".join(s.text for s in segments).strip()
+
+
+class Mouth:
+    def __init__(self, voice, rate="+0%", pitch="+0Hz", offline_voice=None):
+        self.voice, self.rate, self.pitch = voice, rate, pitch
+        self.offline_voice, self.piper = offline_voice, None
+
+    def voice_for(self, text):
+        """Hindi/English/Hinglish -> Indian voice; any other script -> a voice that speaks 90+ languages."""
+        letters = [ch for ch in text if ch.isalpha()] or ["a"]
+        hindi = sum("ऀ" <= ch <= "ॿ" for ch in letters)
+        other = sum(not ch.isascii() for ch in letters) - hindi
+        if other > 0:
+            return "en-US-EmmaMultilingualNeural"
+        return "hi-IN-SwaraNeural" if hindi > len(letters) * 0.3 else self.voice
+
+    def synth(self, text):
+        """Return (audio bytes, mime): edge-tts online, Piper offline, (None, None) if both fail."""
+        try:
+            import edge_tts
+
+            async def run(voice):
+                buf = b""
+                async for c in edge_tts.Communicate(text, voice, rate=self.rate, pitch=self.pitch).stream():
+                    if c["type"] == "audio":
+                        buf += c["data"]
+                return buf
+            mp3 = asyncio.run(run(self.voice_for(text)))
+            if mp3:
+                return mp3, "audio/mp3"
+        except Exception:  # offline or edge-tts down -> Piper
+            mp3 = None
+        return self.offline(text)
+
+    def offline(self, text):
+        """Piper neural voice, fully on-device; loaded only the first time we're offline."""
+        try:
+            if self.piper is None:
+                from piper_tts import PiperVoice
+                self.piper = PiperVoice.load(self.offline_voice)
+            buf = io.BytesIO()
+            with wave.open(buf, "wb") as w:
+                self.piper.synthesize_wav(text, w)
+            return buf.getvalue(), "audio/wav"
+        except Exception:
+            return None, None
+
+    @staticmethod
+    def offline_say(text):
+        import pyttsx3
+        eng = pyttsx3.init()
+        eng.say(text)
+        eng.runAndWait()

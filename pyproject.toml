@@ -1,0 +1,7 @@
+[tool.ruff]
+line-length = 120
+exclude = [".venv", "models"]
+
+[tool.ruff.lint]
+# Blind excepts are deliberate: the assistant must never crash mid-conversation.
+ignore = ["BLE001"]

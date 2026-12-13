@@ -1,0 +1,45 @@
+{
+  "name": "Aria",
+  "confirm_tools": [
+    "shutdown",
+    "restart_pc"
+  ],
+  "hotkey": "ctrl+alt+n",
+  "wake_words": [
+    "aria",
+    "hey aria",
+    "ok aria",
+    "jarvis",
+    "hey jarvis"
+  ],
+  "vosk_model": "models/vosk-model-small-en-in-0.4",
+  "whisper_model": "small",
+  "llm": {
+    "provider": "groq",
+    "ollama_url": "http://localhost:11434",
+    "ollama_model": "qwen2.5:3b",
+    "keep_alive": "5m",
+    "num_ctx": 2048,
+    "groq_model": "qwen/qwen3.8-27b"
+  },
+  "voice": "en-IN-NeerjaExpressiveNeural",
+  "voice_rate": "+8%",
+  "voice_pitch": "+3Hz",
+  "offline_voice": "models/piper/hi_IN-priyamvada-medium.onnx",
+  "silence_seconds": 0.9,
+  "max_listen_seconds": 15,
+  "notes_file": "~/Documents/nova_notes.md",
+  "kb_file": "data/kb.json",
+  "wake_variants": [
+    "आरिया",
+    "एरिया",
+    "अरिया",
+    "आर्या",
+    "जार्विस",
+    "जारविस",
+    "area",
+    "arya",
+    "ariya"
+  ],
+  "wake_confidence": 0.6
+}
