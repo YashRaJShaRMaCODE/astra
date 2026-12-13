@@ -42,3 +42,11 @@ Looked at and not used: [RealtimeSTT](https://github.com/KoljaB/RealtimeSTT) and
 
 ## Captions
 Shown only when no earphones/headphones are the default speaker.
+
+## Knowledge playbook
+`knowledge/playbook.md` holds ~150 laptop recipes (`keywords :: how`). For each request the brain adds the
+best-matching lines to its prompt, so new skills are one line of text: add a line, restart Aria.
+
+## Browser profile
+Everything opens in the Chrome profile set by `chrome_profile` in config.json (default `Default`).
+Say a profile's name ("EatItAll wale profile se") to use another one.

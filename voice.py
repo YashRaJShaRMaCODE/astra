@@ -140,9 +140,14 @@ class Ears:
     def _groq(self, audio):
         if not keys.keys("GROQ_API_KEY"):
             return ""
-        r = keys.post("GROQ_API_KEY", "https://api.groq.com/openai/v1/audio/transcriptions", timeout=15,
-                      files={"file": ("a.wav", self._wav(audio), "audio/wav")},
-                      data={"model": "whisper-large-v3-turbo", "prompt": "Aria, haan yaar, gaana chalao."})
+        def ask(**extra):
+            return keys.post("GROQ_API_KEY", "https://api.groq.com/openai/v1/audio/transcriptions", timeout=15,
+                             files={"file": ("a.wav", self._wav(audio), "audio/wav")},
+                             data={"model": "whisper-large-v3-turbo", "prompt": "Aria, haan yaar, gaana chalao.",
+                                   "response_format": "verbose_json", **extra})
+        r = ask()
+        if r.json().get("language", "english").lower() not in self.cfg.get("languages", ["english", "hindi"]):
+            r = ask(language="hi")  # Hinglish misdetected as Bangla/Urdu/Spanish -> force Hindi
         return re.sub(r"^\W*hinglish\W*", "", r.json()["text"].strip(), flags=re.IGNORECASE)
 
     def _local(self, audio):

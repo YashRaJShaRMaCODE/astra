@@ -14,3 +14,4 @@ miniaudio
 webrtcvad-wheels
 pycaw
 opencv-python-headless
+winocr

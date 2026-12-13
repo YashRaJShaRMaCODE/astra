@@ -40,6 +40,10 @@ CASES = [  # (spoken, expected tool or None for pure answer)
     ("hey aria, wifi band kar do", "wifi"),
     ("hey aria, screenshot le lo", "screenshot"),
     ("hey aria, gaana band karo", "media"),
+    ("hey aria, aaj ki taaza khabar sunao", ("news", "web_answer")),
+    ("hey aria, ek joke sunao", None),
+    ("hey aria, mere personal chrome se youtube kholo", ("open_url", "youtube")),
+    ("hey aria, meri screen pe kya likha hai", "read_screen"),
 ]
 
 

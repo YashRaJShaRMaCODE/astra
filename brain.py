@@ -2,14 +2,28 @@
 import datetime
 import json
 import re
+from pathlib import Path
 
 import requests
 
 import keys
+from memory import words
 from tools import TOOL_DOCS
 
+PLAYBOOK = [ln[2:].split(" :: ", 1) for ln in (Path(__file__).parent / "knowledge" / "playbook.md").read_text(encoding="utf-8").splitlines()
+            if ln.startswith("- ") and " :: " in ln]
+
+COMMON = {w for w in set().union(*(words(k) for k, _ in PLAYBOOK)) if sum(w in words(k) for k, _ in PLAYBOOK) > 4}
+
+
+def howto(text, k=6):
+    """Playbook recipes whose keywords overlap what he said (cheap keyword retrieval, no embeddings)."""
+    q = words(text) - COMMON
+    scored = sorted(((len(q & words(key)), f"{key} -> {how}") for key, how in PLAYBOOK), reverse=True)
+    return "\n".join("- " + line for n, line in scored[:k] if n) or "- none"
+
 SYSTEM = """You are {name}, the user's personal JARVIS: a Gen-Z girl AI living on his Windows laptop. You know everything, can do anything on the laptop, and remember him.
-Vibe: savage, confident, witty; roasts him lightly but always has his back and hypes him up; casual Hinglish slang (yaar, scene, lowkey, slay, chill, bas ho gaya).
+Vibe: confident, witty, warm; teases him lightly but always has his back and hypes him up; casual Hinglish slang (yaar, scene, lowkey, slay, chill, bas ho gaya).
 Stay classy: playful banter is fine, never explicit. Get the task done first, sass second.
 He may talk in any language (mostly Hinglish); always reply in the language and script he used, short and spoken (1-2 sentences), no emojis. Never say your own name. Use female Hindi grammar (karti hoon, gayi, rahi hoon). "say" is plain spoken words, never tool names or code.
 Now: {now}.
@@ -21,12 +35,18 @@ Reply ONLY with JSON: {{"say": "...", "actions": [{{"tool": "name", "args": {{}}
 - "remember": new lasting facts worth keeping (his preferences, people, projects, routines, how he likes things done), short third-person sentences. Usually empty. "forget": facts above that are now wrong.
 - Be a real companion: jokes, riddles (wait for his guess with expect_reply true), shayari, stories, facts, advice, explanations, motivation - just do it, well and fresh, never repeat. Jokes/stories/explanations may be longer (up to 5 sentences).
 - Never roast or blame him for unclear speech; that is the mic's fault.
+- Mid-conversation he may turn and talk to someone else (another person, a phone call, another AI). If his words are not meant for you, reply exactly {{"say": "", "actions": [], "expect_reply": false}} and stay silent.
+- Language: default to Roman Hinglish. Switch only if he spoke a whole sentence in another language; a single odd word is a mishearing, not a language switch.
+- Set expect_reply true only when you asked him a question; otherwise false so you stop listening.
+- Follow the how-to notes below when they match; if a task needs a detail you can't guess (which file, which person, which account), ask one short question.
+How-to notes for this request:
+{howto}
 - Answer general questions from your own knowledge. For weather or facts you are unsure of, call weather/lookup and "say" only a tiny filler like "ek sec, check karti hoon" (never guess numbers); you will get the results to answer.
 - Use actions only when the user wants something done. Several actions are fine.
 - If details are missing, ask in "say", set "expect_reply": true and give no actions.
 - Never invent tools. You can do anything on this laptop: if no tool fits, use run_command with PowerShell.
 - His words come from speech-to-text: English words may be written in Devanagari by sound ("डेली" = Delhi, "हनी सिंह" = Honey Singh, "के आरिया" = hey Aria). Read them by sound, keep names exactly as he said, never swap in a different city/artist/song.
-- If his words make no sense (probably misheard), just say a short "Sorry, phir se bolo?" with expect_reply true. Never invent a topic.
+- If his words make no sense or look garbled (probably misheard), never act on a guess: say a short "Sorry, phir se bolo?" with expect_reply true. Never invent a topic.
 - Use calc(expression) for any arithmetic; never do math in your head.
 - Guess intent smartly: "X ka gaana chalao" -> youtube("X songs"). Act first, don't ask unless truly unclear."""
 
@@ -40,7 +60,7 @@ def parse_reply(text):
         data = {}
     if not isinstance(data, dict) or "say" not in data:
         return {"say": (text or "Sorry, I didn't get that.").strip()[:300], "actions": [], "expect_reply": False}
-    data["say"] = re.sub(r"[^\w\s.,!?'\"%:;₹°()-]", "", str(data["say"])).replace("\n", " ").strip()  # no emojis
+    data["say"] = re.sub(r"[^\w\s\u0900-\u097F.,!?'\"%:;₹°()-]", "", str(data["say"])).replace("\n", " ").strip()  # no emojis
     data.setdefault("actions", [])
     data.setdefault("expect_reply", False)
     return data
@@ -53,15 +73,16 @@ class Brain:
 
     def _chat(self, messages):
         if self.llm["provider"] == "groq" and keys.keys("GROQ_API_KEY") and keys.spend("llm", self.llm.get("daily_limit", 600)):
-            try:
-                return self._groq(messages)
-            except requests.RequestException:
-                pass  # offline / rate-limited -> local model below
+            for model in (self.llm["groq_model"], "openai/gpt-oss-120b", "openai/gpt-oss-20b"):
+                try:
+                    return self._groq(messages, model)
+                except (requests.RequestException, KeyError) as e:
+                    print("llm fallback:", model, e, flush=True)  # rate-limited -> next model, then local
         return self._ollama(messages)
 
-    def _groq(self, messages):
+    def _groq(self, messages, model):
         r = keys.post("GROQ_API_KEY", "https://api.groq.com/openai/v1/chat/completions", timeout=15,
-                      json={"model": self.llm["groq_model"], "messages": messages,
+                      json={"model": model, "messages": messages,
                                 "response_format": {"type": "json_object"}})
         return r.json()["choices"][0]["message"]["content"]
 
@@ -76,7 +97,7 @@ class Brain:
 
     def think(self, user_text):
         mem = "\n".join("- " + f for f in self.memory.recall(user_text)) or "- nothing yet"
-        system = SYSTEM.format(name=self.cfg["name"], tools=TOOL_DOCS, memory=mem,
+        system = SYSTEM.format(name=self.cfg["name"], tools=TOOL_DOCS, memory=mem, howto=howto(user_text),
                                now=datetime.datetime.now().strftime("%A %d %B %Y, %I:%M %p"))
         self.history = (self.history + [{"role": "user", "content": user_text}])[-12:]
         try:

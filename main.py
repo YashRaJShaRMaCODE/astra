@@ -147,7 +147,7 @@ def converse(ears, brain, trusted=False):
             return
 
 
-ANSWER_TOOLS = {"run_command", "lookup", "weather", "system_status", "calc"}
+ANSWER_TOOLS = {"run_command", "lookup", "weather", "system_status", "calc", "web_answer", "news", "read_screen", "clipboard"}
 MODS = {"alt": 1, "ctrl": 2, "shift": 4, "win": 8}
 
 
@@ -166,6 +166,7 @@ def hotkey_loop(combo):
 
 
 def run():
+    tools.DEFAULT_PROFILE = cfg.get("chrome_profile", "Default")
     hotkey = cfg.get("hotkey", "ctrl+alt+n")
     threading.Thread(target=hotkey_loop, args=(hotkey,), daemon=True).start()
     orb.show()

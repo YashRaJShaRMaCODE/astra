@@ -2,9 +2,12 @@
   "name": "Aria",
   "confirm_tools": [
     "shutdown",
-    "restart_pc"
+    "restart_pc",
+    "whatsapp"
   ],
   "hotkey": "ctrl+alt+n",
+  "chrome_profile": "Default",
+  "languages": ["english", "hindi"],
   "wake_words": [
     "aria",
     "hey aria",

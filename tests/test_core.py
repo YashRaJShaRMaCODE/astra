@@ -70,3 +70,14 @@ def test_called_only_when_sentence_opens_with_name():
         assert called(yes), yes
     for no in ["maine bola ye area dekh lo", "आज Iron Man देखी, Jarvis कूल था", "The delivery area is large", "मम्मी ने बोला"]:
         assert not called(no), no
+
+
+def test_howto_finds_recipe():
+    import brain
+    assert "Get-PSDrive" in brain.howto("disk space kitni bachi hai").splitlines()[0]
+    assert "personal profile" in brain.howto("youtube kholo personal chrome se")
+
+
+def test_reply_keeps_hindi_matras():
+    import brain
+    assert brain.parse_reply('{"say": "ठीक है, कर दिया"}')["say"] == "ठीक है, कर दिया"
