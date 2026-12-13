@@ -77,7 +77,7 @@ def main(real=False):
         heard = ears.listen(keep=True) if woke else ""
         while feeding.is_alive():
             time.sleep(0.1)
-        woke = woke and called(heard)
+        woke = woke and (ears.sure or called(heard))
         reply = brain.think(heard) if woke else {"say": "", "actions": []}
         got = [a.get("tool") for a in reply["actions"]]
         results = []

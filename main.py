@@ -104,7 +104,7 @@ def called(text):
     return first in cfg.get("wake_variants", []) or any(difflib.SequenceMatcher(None, first, n).ratio() > 0.7 for n in names)
 
 
-def converse(ears, brain):
+def converse(ears, brain, trusted=False):
     first = True
     while True:
         orb.set_state("listening", "Sun rahi hoon…")
@@ -112,10 +112,11 @@ def converse(ears, brain):
         if not heard:
             return
         word = heard.strip(" .,!?").lower()
-        if " " not in word and difflib.SequenceMatcher(None, word, cfg["name"].lower()).ratio() > 0.4:  # "Nihon." = echo of "Nova"
-            print("ignored:", heard, flush=True)
+        if " " not in word and difflib.SequenceMatcher(None, word, cfg["name"].lower()).ratio() > 0.4:  # just "Aria." -> ask
+            say("Haan, bolo?", ears)
+            first, trusted = False, True
             continue
-        if first and not called(heard):  # stage 2: the transcript must really contain her name
+        if first and not trusted and not called(heard):  # stage 2 only for shaky wakes; a clear "Aria" or hotkey is trusted
             print("false wake:", heard, flush=True)
             return
         first = False
@@ -177,12 +178,13 @@ def run():
     while True:
         orb.hide()
         ears.wait_for_wake(stop=manual.is_set)
+        trusted = manual.is_set() or ears.sure
         manual.clear()
         orb.captions = not on_earphones()
         orb.show()
         winsound.Beep(1320, 90)  # "ting": I'm listening
         try:
-            converse(ears, brain)
+            converse(ears, brain, trusted)
         except Exception as e:  # keep the buddy alive no matter what
             orb.set_state("error", str(e)[:120])
             time.sleep(3)

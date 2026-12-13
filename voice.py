@@ -57,7 +57,7 @@ class Ears:
 
     def wait_for_wake(self, stop=lambda: False):
         self.flush()  # drop audio + half-heard words from the last conversation
-        self.recent = []  # audio of the current utterance, so "Aria, calculator kholo" in one breath works
+        self.recent, self.sure = [], False  # audio of the current utterance, so "Aria, calculator kholo" in one breath works
         while not stop():
             try:
                 data = self.q.get(timeout=0.3)
@@ -65,7 +65,7 @@ class Ears:
                 continue
             if self.paused:
                 continue
-            self.recent = (self.recent + [data])[-28:]  # last 7 s, kept across Vosk's sentence splits
+            self.recent = (self.recent + [data])[-28:]
             if not self.wake.AcceptWaveform(data):
                 continue
             res = json.loads(self.wake.Result()).get("result", [])
@@ -77,7 +77,9 @@ class Ears:
                 print("wake rejected:", [(r["word"], round(r["conf"], 2)) for r in res], flush=True)
             if opener:  # name must open the sentence; chatter mentioning it is ignored
                 print("wake:", [(r["word"], round(r["conf"], 2)) for r in res], flush=True)
+                self.sure = hit[0]["conf"] >= 0.9
                 return True
+            self.recent = self.recent[-4:]  # sentence over: keep 1 s pre-roll, older chatter never leaks in
         return False
 
     def listen(self, on_level=lambda lvl: None, keep=False):
@@ -86,6 +88,7 @@ class Ears:
         if not keep:
             self._drain()
         frames = [np.frombuffer(b, dtype=np.int16) for b in getattr(self, "recent", [])] if keep else []
+        self.recent = []  # use the wake audio once, never re-send it
         quiet, spoke, start = 0.0, bool(frames), time.time()
         silence, limit = self.cfg["silence_seconds"], self.cfg["max_listen_seconds"]
         while time.time() - start < limit:
@@ -139,8 +142,8 @@ class Ears:
             return ""
         r = keys.post("GROQ_API_KEY", "https://api.groq.com/openai/v1/audio/transcriptions", timeout=15,
                       files={"file": ("a.wav", self._wav(audio), "audio/wav")},
-                      data={"model": "whisper-large-v3-turbo", "prompt": "Hinglish: haan yaar, gaana chalao."})
-        return r.json()["text"].strip()
+                      data={"model": "whisper-large-v3-turbo", "prompt": "Aria, haan yaar, gaana chalao."})
+        return re.sub(r"^\W*hinglish\W*", "", r.json()["text"].strip(), flags=re.IGNORECASE)
 
     def _local(self, audio):
         if self.whisper is None:
