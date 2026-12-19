@@ -159,7 +159,7 @@ class Ears:
         r = ask()
         if r.json().get("language", "english").lower() not in self.cfg.get("languages", ["english", "hindi"]):
             r = ask(language="hi")  # Hinglish misdetected as Bangla/Urdu/Spanish -> force Hindi
-        return re.sub(r"^\W*hinglish\W*", "", r.json()["text"].strip(), flags=re.IGNORECASE)
+        return _real(re.sub(r"^\W*hinglish\W*", "", r.json()["text"].strip(), flags=re.IGNORECASE))
 
     def _local(self, audio):
         if self.whisper is None:
@@ -174,7 +174,16 @@ class Ears:
         if info.language not in ("en", "hi"):
             probs = dict(info.all_language_probs or [])
             segments, info = self.whisper.transcribe(audio, language=max(("en", "hi"), key=lambda k: probs.get(k, 0)), **kw)
-        return " ".join(s.text for s in segments).strip()
+        return _real(" ".join(s.text for s in segments).strip())
+
+
+HINTS = ("astra haan yaar gaana chalao", "haan yaar chrome kholo aur youtube pe gaana chalao")
+
+
+def _real(text):
+    """Whisper repeats its hint prompt when it hears only silence or noise; drop that."""
+    plain = " ".join(re.findall(r"[a-z]+", text.lower()))
+    return "" if not plain or plain in HINTS or plain in ("thank you", "thanks for watching") else text
 
 
 class Mouth:

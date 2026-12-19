@@ -128,6 +128,12 @@ def called(text):
     return first in cfg.get("wake_variants", []) or any(difflib.SequenceMatcher(None, first, n).ratio() > 0.7 for n in names)
 
 
+# Said on their own after her name: "Astra so jao / chup raho / get down" and "Astra jaag jao / wake up".
+SLEEP = re.compile(r"\b(so ja|sojao|soja|sleep|get down|chup|shut up|quiet)|सो जा|चुप", re.IGNORECASE)
+WAKE = re.compile(r"\b(jaag|jag ja|wake|uth)|जाग|उठ", re.IGNORECASE)
+asleep = threading.Event()
+
+
 def converse(ears, brain, trusted=False):
     first = True
     while True:
@@ -145,6 +151,10 @@ def converse(ears, brain, trusted=False):
             return
         first = False
         print("heard:", heard, flush=True)
+        if SLEEP.search(heard) and len(heard.split()) <= 6:
+            say("Theek hai, so rahi hoon. Jagana ho to bolna, Astra jaag jao.", ears)
+            asleep.set()
+            return
         orb.set_state("thinking", f"“{heard}”")
         reply = brain.think(heard)
         print("reply:", reply, flush=True)
@@ -205,11 +215,21 @@ def run():
         orb.hide()
         ears.wait_for_wake(stop=manual.is_set)
         trusted = manual.is_set() or ears.sure
+        if asleep.is_set() and not manual.is_set():  # sleeping: only "Astra jaag jao" (or the hotkey) wakes her
+            heard = ears.listen(keep=True)
+            if not WAKE.search(heard or ""):
+                print("asleep, ignored:", heard, flush=True)
+                continue
+            trusted = True
+        woke = asleep.is_set()
+        asleep.clear()
         manual.clear()
         orb.captions = not on_earphones()
         orb.show()
         winsound.Beep(1320, 90)  # "ting": I'm listening
         try:
+            if woke:
+                say("Main jaag gayi, bolo kya karna hai?", ears)
             converse(ears, brain, trusted)
         except Exception as e:  # keep the buddy alive no matter what
             orb.set_state("error", str(e)[:120])

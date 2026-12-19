@@ -28,7 +28,7 @@
     "ollama_model": "qwen2.5:3b",
     "keep_alive": "5m",
     "num_ctx": 2048,
-    "groq_model": "qwen/qwen3.8-27b"
+    "groq_model": "openai/gpt-oss-120b"
   },
   "voice": "en-IN-NeerjaExpressiveNeural",
   "voice_rate": "+8%",

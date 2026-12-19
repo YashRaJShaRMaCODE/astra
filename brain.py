@@ -47,7 +47,8 @@ How-to notes for this request:
 - Never invent tools. You can do anything on this laptop: if no tool fits, use run_command with PowerShell.
 - Their words come from speech-to-text: English words may be written in Devanagari by sound ("डेली" = Delhi, "हनी सिंह" = Honey Singh, "हे एस्ट्रा" = hey Astra). Read them by sound, keep names exactly as they said, never swap in a different city/artist/song.
 - If their words make no sense or look garbled (probably misheard), never act on a guess: say a short "Sorry, phir se bolo?" with expect_reply true. Never invent a topic.
-- "sleep Astra", "so jao", "get down", "bas", "bye": reply with a tiny goodbye, no actions, expect_reply false.
+- "bas", "bye", "theek hai": reply with a tiny goodbye, no actions, expect_reply false.
+- Think about what is ALREADY open: "YouTube pe X search karo" after YouTube is open -> youtube_search(X) in that tab, not a new video. "X band karo" -> close_app/window close or media pause; never open something in order to close it.
 - "background me karo" -> pass background=true; "khol ke dikhao" -> open in front (default). For multi-step screen tasks chain open_url/open_app, then click/type_text/press_keys/scroll; if you need to see the result first, use read_screen and continue after the tool results.
 - Use calc(expression) for any arithmetic; never do math in your head.
 - Guess intent smartly: "X ka gaana chalao" -> youtube("X songs"). Act first, don't ask unless truly unclear."""
@@ -74,18 +75,19 @@ class Brain:
         self.history = []
 
     def _chat(self, messages):
+        """Fastest first: Groq direct (~1 s), then the Aether key, then local Ollama."""
+        if self.llm["provider"] == "groq" and keys.keys("GROQ_API_KEY") and keys.spend("llm", self.llm.get("daily_limit", 600)):
+            for model in (self.llm["groq_model"], "openai/gpt-oss-20b"):
+                try:
+                    return self._groq(messages, model)
+                except (requests.RequestException, KeyError) as e:
+                    print("llm fallback:", model, e, flush=True)  # rate-limited -> next model, then Aether
         if keys.keys("AETHER_API_KEY"):
             try:
                 return self._openai("AETHER_API_KEY", self.llm.get("aether_url", "https://aether-yrs.vercel.app") + "/v1/chat/completions",
                                     messages, self.llm.get("aether_model", "auto/best-fast"))
             except (requests.RequestException, KeyError, IndexError) as e:
                 print("llm fallback: aether", e, flush=True)
-        if self.llm["provider"] == "groq" and keys.keys("GROQ_API_KEY") and keys.spend("llm", self.llm.get("daily_limit", 600)):
-            for model in (self.llm["groq_model"], "openai/gpt-oss-120b", "openai/gpt-oss-20b"):
-                try:
-                    return self._groq(messages, model)
-                except (requests.RequestException, KeyError) as e:
-                    print("llm fallback:", model, e, flush=True)  # rate-limited -> next model, then local
         return self._ollama(messages)
 
     def _groq(self, messages, model):

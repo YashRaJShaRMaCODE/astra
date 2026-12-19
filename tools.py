@@ -3,6 +3,7 @@ import datetime
 import os
 import subprocess
 import threading
+import time
 import urllib.parse
 import webbrowser
 from pathlib import Path
@@ -88,6 +89,21 @@ def youtube(query, profile="", background=False):
     except Exception:  # offline or YouTube changed -> results page
         vid = None
     _browse(url, profile)
+    return f"YouTube results for {query}"
+
+
+def youtube_search(query, profile=""):
+    """Search inside the YouTube tab that's already open (results list, nothing auto-plays); opens results if none."""
+    if "nahi mili" not in window("focus", "YouTube"):
+        k = _keys()
+        time.sleep(0.4)
+        k.press("esc")
+        k.press("/")  # YouTube's own shortcut: focus the search box
+        k.hotkey("ctrl", "a")
+        type_text(query)
+        k.press("enter")
+        return f"Searched {query} on YouTube"
+    _browse("https://www.youtube.com/results?search_query=" + urllib.parse.quote(query), profile)
     return f"YouTube results for {query}"
 
 
@@ -181,10 +197,16 @@ def run_command(command):
     return (out.stdout or out.stderr or "Done").strip()[:300]
 
 
+# Process names where they differ from how the app is opened (Store apps especially).
+PROCS = {"camera": "WindowsCamera", "settings": "SystemSettings", "spotify": "Spotify", "terminal": "WindowsTerminal",
+         "calculator": "CalculatorApp", "calc": "CalculatorApp", "photos": "Photos", "browser": "chrome"}
+
+
 def close_app(name):
-    exe = str(APPS.get(name.lower().strip(), name))
-    subprocess.run(["taskkill", "/IM", f"{exe.rstrip(':')}.exe", "/F"], capture_output=True, check=False)
-    return f"Closed {name}"
+    key = name.lower().strip()
+    exe = PROCS.get(key) or str(APPS.get(key, name)).rstrip(":")
+    ok = subprocess.run(["taskkill", "/IM", f"{exe}.exe", "/F"], capture_output=True, check=False).returncode == 0
+    return f"Closed {name}" if ok else f"{name} khula hi nahi tha"
 
 
 def lock_pc():
@@ -411,19 +433,19 @@ def scroll(direction="down", amount=5):
     return f"Scrolled {direction}"
 
 
-TOOLS = {f.__name__: f for f in (click, scroll, look, open_app, open_url, web_search, lookup, calc, weather, youtube, type_text, press_keys,
+TOOLS = {f.__name__: f for f in (click, scroll, look, open_app, open_url, web_search, lookup, calc, weather, youtube, youtube_search, type_text, press_keys,
                                  volume, media, brightness, screenshot, note, remind, run_command, close_app,
                                  lock_pc, shutdown, take_photo, system_status, open_path, wifi, sleep_pc, restart_pc,
                                  web_answer, news, read_screen, clipboard, whatsapp, email, window)}
 
 TOOL_DOCS = "Browser tools take optional profile=<Chrome profile name>; leave it empty for the default profile. Profiles: " + ", ".join(sorted(set(chrome_profiles().values()))) + """
-open_app(name) | open_url(url, profile) | web_search(query, profile) - opens Google | lookup(query) - Wikipedia facts so YOU can answer aloud | calc(expression) - exact math | weather(city) | youtube(query, profile, background) - searches AND plays top video; any song/artist request
+open_app(name) | open_url(url, profile) | web_search(query, profile) - opens Google | lookup(query) - Wikipedia facts so YOU can answer aloud | calc(expression) - exact math | weather(city) | youtube(query, profile, background) - PLAYS the top video; songs/artists/"X chalao" | youtube_search(query) - "YouTube pe X search karo": types X in the YouTube tab already open, shows results, plays nothing
 type_text(text) - types into the focused window | press_keys(keys) e.g. "ctrl+s"
 volume(direction: up|down|mute, steps)
 brightness(direction: up|down, percent) | media(action: play|pause|next|previous) - control music/videos, band/stop/ruko (also "गाना बंद करो") -> pause (never volume mute), chalao/play -> play, agla/next -> next, pichhla -> previous | screenshot() | note(text) | remind(text, minutes)
-run_command(command) - PowerShell; use it for ANY laptop task no other tool covers (files, settings, wifi, bluetooth, brightness, apps) [needs permission] | close_app(name) [needs permission]
+run_command(command) - PowerShell; use it for ANY laptop task no other tool covers (files, settings, wifi, bluetooth, brightness, apps) [needs permission] | close_app(name) - closes an app right away when they ask
 lock_pc() | shutdown() | restart_pc() | sleep_pc()
-take_photo() - clicks a webcam photo | open_app("camera") - just opens camera | system_status() - battery, CPU, RAM | open_path(name) - folders like downloads/documents or any file by name | wifi(state: on|off)
+take_photo() - clicks a webcam photo | open_app("camera") - just opens camera | close_app("camera") - closes it (never open to close) | system_status() - battery, CPU, RAM | open_path(name) - folders like downloads/documents or any file by name | wifi(state: on|off)
 web_answer(question) - LIVE internet answer: news, prices, scores, people, anything recent or unsure | news(topic) - headlines
 read_screen() - text on their screen ("is error ko samjhao") | look(question) - SEES the screen (images, icons, layout, "ye kya hai", "kaunsa button dabau") | clipboard() - what he copied
 whatsapp(name, message) - sends WhatsApp message | email(to, subject, body) - Gmail draft
