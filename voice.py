@@ -36,7 +36,7 @@ class Ears:
         # Grammar-limited recognizer: only listens for the wake words -> very cheap on CPU
         self.wake = KaldiRecognizer(Model(cfg["vosk_model"]), RATE,
                                     json.dumps(self.wake_words + ["[unk]"]))
-        self.wake.SetWords(True)  # per-word confidence: grammar mode otherwise hears "aria" in any chatter
+        self.wake.SetWords(True)  # per-word confidence: grammar mode otherwise hears "astra" in any chatter
         self.min_conf = cfg.get("wake_confidence", 0.6)
         self.whisper = None  # loaded only if cloud STT fails (saves ~300 MB RAM)
         self.q = queue.Queue()
@@ -51,13 +51,13 @@ class Ears:
             self.q.get_nowait()
 
     def flush(self):
-        """Forget audio heard while Nova was talking, so she never wakes herself."""
+        """Forget audio heard while Astra was talking, so she never wakes herself."""
         self._drain()
         self.wake.Reset()
 
     def wait_for_wake(self, stop=lambda: False):
         self.flush()  # drop audio + half-heard words from the last conversation
-        self.recent, self.sure = [], False  # audio of the current utterance, so "Aria, calculator kholo" in one breath works
+        self.recent, self.sure = [], False  # audio of the current utterance, so "Astra, calculator kholo" in one breath works
         while not stop():
             try:
                 data = self.q.get(timeout=0.3)
@@ -84,7 +84,7 @@ class Ears:
 
     def listen(self, on_level=lambda lvl: None, keep=False):
         """Record until the user stops talking (WebRTC VAD endpointing), then transcribe.
-        keep=True keeps audio already buffered (user often starts talking right after "Nova")."""
+        keep=True keeps audio already buffered (user often starts talking right after "Astra")."""
         if not keep:
             self._drain()
         frames = [np.frombuffer(b, dtype=np.int16) for b in getattr(self, "recent", [])] if keep else []
@@ -143,7 +143,7 @@ class Ears:
         def ask(**extra):
             return keys.post("GROQ_API_KEY", "https://api.groq.com/openai/v1/audio/transcriptions", timeout=15,
                              files={"file": ("a.wav", self._wav(audio), "audio/wav")},
-                             data={"model": "whisper-large-v3-turbo", "prompt": "Aria, haan yaar, gaana chalao.",
+                             data={"model": "whisper-large-v3-turbo", "prompt": "Astra, haan yaar, gaana chalao.",
                                    "response_format": "verbose_json", **extra})
         r = ask()
         if r.json().get("language", "english").lower() not in self.cfg.get("languages", ["english", "hindi"]):

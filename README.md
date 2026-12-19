@@ -1,52 +1,67 @@
-# Aria — savage Gen-Z voice buddy for your laptop
+# Astra
 
-Aria stays hidden. Say **"Aria"** or press **Ctrl+Alt+N** and a tiny orb pops up at the bottom-centre; it hides again when done. Talk while you keep working. 100% free and works without internet: brain (Ollama), ears (Vosk + Whisper) and offline voice (Piper) all run on your laptop. With internet she uses the nicer edge-tts voice.
+A voice agent for your Windows laptop. Say **"Astra"**, tell her what you want in Hindi, English or Hinglish, and she does it: opens apps and sites, plays music, types for you, reads your screen, takes notes, sets reminders, runs PowerShell, and remembers what matters to you.
 
-## Start
-Double-click `start.bat`. It starts only a tiny switch (~20 MB). Press **Ctrl+Esc** to turn Aria on (high beep), Ctrl+Esc again to turn her off (low beep): Aria and Ollama are killed, the mic is released and the RAM is freed.
-Auto-start with Windows: press Win+R, type `shell:startup`, and drop a shortcut to `start.bat` there.
+Astra is part of the [Aether](https://aether-yrs.vercel.app) family: chat in the browser, talk to Astra on your desktop, one account and one API key for both.
 
-## What she can do
-Open apps and sites, Google/YouTube search, type text into the open window, press shortcuts (e.g. "save karo" → ctrl+s), volume, screenshots, notes (`Documents/nova_notes.md`), reminders, PowerShell commands.
-Full access: she runs PowerShell, closes apps, locks etc. without asking. Only tools in `confirm_tools` (default: shutdown) need a spoken "haan". Music: "gaana band karo", "agla gaana".
-If she needs more details she asks and keeps listening — no need to say "Nova" again.
+## Install
 
-## Orb
-Tiny native orb (Tkinter): truly transparent, no taskbar button, works over every app. Soft "ting" when she wakes. Click to talk, right-click to quit. Hotkey in `config.json` (`hotkey`).
+Open PowerShell and run:
 
-## Ring colours
-purple idle · teal listening · purple thinking · pink speaking · orange working · red error
+```powershell
+irm https://raw.githubusercontent.com/YashRaJShaRMaCODE/astra/main/install.ps1 | iex
+```
+
+The installer sets up Python, downloads the offline wake-word model and voice, asks for your Aether API key (make one at [aether-yrs.vercel.app/keys](https://aether-yrs.vercel.app/keys)), adds Astra to the Start menu and to Windows startup, and starts her.
+
+## Use
+
+- **Ctrl+Esc** turns Astra on (high beep) or off (low beep). Off means no mic and no RAM used.
+- Say **"Astra"** (or "Hey Astra", or "Jarvis"), or press **Ctrl+Alt+N**. A small orb appears at the bottom of the screen while she listens and hides when she is done.
+- Talk while you work. If she needs a detail she asks and keeps listening.
+- Risky actions (shutdown, restart, sending WhatsApp messages) wait for a spoken "haan".
+
+Ring colours: purple idle, teal listening, pink speaking, orange working, red error.
+
+## How she works
+
+| Part | Online | Offline fallback |
+|---|---|---|
+| Wake word | | [Vosk](https://github.com/alphacep/vosk-api) grammar spotting (any name, no training) |
+| Ears | Groq Whisper (if `GROQ_API_KEY` is set) | [faster-whisper](https://github.com/SYSTRAN/faster-whisper) |
+| Brain | Aether API (`AETHER_API_KEY`), then Groq | [Ollama](https://github.com/ollama/ollama) (`qwen2.5:3b`) |
+| Voice | [edge-tts](https://github.com/rany2/edge-tts) | [Piper](https://github.com/rhasspy/piper) Hindi voice |
+| Hands | ~40 tools: apps, browser, keyboard, volume, screenshots, screen OCR, camera, PowerShell | same |
+
+With an Aether key every request counts against your Aether account, so usage shows up on the Aether usage page.
+
+`knowledge/playbook.md` holds ~150 laptop recipes (`keywords :: how`). For each request the best-matching lines go into the prompt, so a new skill is one line of text.
 
 ## Settings (`config.json`)
-- `name`, `wake_words` — rename her (wake words must be English words the Vosk model knows)
-- `ollama_model` — `qwen2.5:3b` (default, ~2 GB RAM). Lighter: `qwen2.5:1.5b`
-- `voice`, `voice_rate`, `voice_pitch` — online voice; `offline_voice` — Piper model path
-- `keep_alive` / `num_ctx` — brain unloads after idle time (saves RAM); smaller context = less RAM
-- old `voice` example — e.g. `hi-IN-SwaraNeural` for Hindi, `en-IN-PrabhatNeural` male
-- `whisper_model` — `base` (fast) or `small` (better Hinglish, slower)
-- Optional cloud brain: set `provider` to `groq` and env var `GROQ_API_KEY` (free tier)
 
-## Built on (open source)
-[Vosk](https://github.com/alphacep/vosk-api) wake word · [faster-whisper](https://github.com/SYSTRAN/faster-whisper) speech-to-text · [Ollama](https://github.com/ollama/ollama) local LLM · [edge-tts](https://github.com/rany2/edge-tts) voice · [Piper](https://github.com/rhasspy/piper) offline voice · [miniaudio](https://github.com/irmen/pyminiaudio) playback · [PyAutoGUI](https://github.com/asweigart/pyautogui) keyboard control.
-Looked at and not used: [RealtimeSTT](https://github.com/KoljaB/RealtimeSTT) and [openWakeWord](https://github.com/dscripka/openWakeWord) (custom names need model training; Vosk grammar spotting works for any name instantly).
+- `name`, `wake_words`, `wake_variants`: rename her. Wake words must be English words the Vosk model knows.
+- `llm.aether_model`: `auto/best-fast` (default), `auto/best`, or any model name Aether lists.
+- `llm.ollama_model`: local brain. Lighter: `qwen2.5:1.5b`.
+- `voice`, `voice_rate`, `voice_pitch`: online voice (e.g. `hi-IN-SwaraNeural`). `offline_voice`: Piper model path.
+- `whisper_model`: `base` (fast) or `small` (better Hinglish).
+- `chrome_profile`: which Chrome profile links open in. Say a profile's name to use another one.
 
-## Dev
-`.venv\Scripts\python -m pytest -q` · `.venv\Scripts\ruff check .`
+## Memory
 
-## Memory (knowledge base)
-- `data/kb.json` holds what Aria remembers. She adds facts herself while you talk ("yaad rakhna ...") and drops wrong ones.
-- Max 400 live facts; older unused ones move to `data/archive/kb-YYYY-MM.jsonl`.
-- GitHub backup (optional, one-time): create a **private** repo, then
-  `cd data/archive && git init && git remote add origin <repo-url> && git branch -M main`.
-  After that every archive is committed and pushed automatically.
+`data/kb.json` holds what Astra remembers. She adds facts herself ("yaad rakhna ...") and drops wrong ones. Up to 400 live facts; older ones move to `data/archive/`. Your memory never leaves your laptop unless you set up the optional private Git backup in `data/archive`.
 
-## Captions
-Shown only when no earphones/headphones are the default speaker.
+## Develop
 
-## Knowledge playbook
-`knowledge/playbook.md` holds ~150 laptop recipes (`keywords :: how`). For each request the brain adds the
-best-matching lines to its prompt, so new skills are one line of text: add a line, restart Aria.
+```powershell
+py -3.12 -m venv .venv; .venv\Scripts\pip install -r requirements.txt ruff
+.venv\Scripts\python -m pytest -q tests/test_core.py
+.venv\Scripts\ruff check .
+```
 
-## Browser profile
-Everything opens in the Chrome profile set by `chrome_profile` in config.json (default `Default`).
-Say a profile's name ("EatItAll wale profile se") to use another one.
+`tests/sim.py` speaks commands into her ears with TTS and checks the whole pipeline end to end.
+
+## Credits
+
+Built on open-source work: Vosk, faster-whisper, Ollama, edge-tts, Piper, miniaudio, PyAutoGUI, webrtcvad. Ideas studied from [pipecat](https://github.com/pipecat-ai/pipecat), [RealtimeSTT](https://github.com/KoljaB/RealtimeSTT), [openWakeWord](https://github.com/dscripka/openWakeWord), [Agent-S](https://github.com/simular-ai/Agent-S) and [Handy](https://github.com/cjpais/Handy). Each keeps its own license.
+
+MIT License. Built by [Yash Raj Sharma](https://yashrajsharma.is-a.dev).

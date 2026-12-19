@@ -1,4 +1,4 @@
-"""Mic simulator: speaks commands with TTS into Aria's ears and checks the whole pipeline.
+"""Mic simulator: speaks commands with TTS into Astra's ears and checks the whole pipeline.
 Run: .venv/Scripts/python.exe tests/sim.py [--real]   (--real actually runs safe tools)"""
 import asyncio
 import json
@@ -28,22 +28,22 @@ keys.load_user_keys()
 
 DANGER = {"shutdown", "restart_pc", "sleep_pc", "lock_pc", "close_app", "run_command", "type_text", "press_keys"}
 CASES = [  # (spoken, expected tool or None for pure answer)
-    ("hey aria, calculator kholo", ("open_app", "run_command")),
-    ("hey aria, Honey Singh ka gaana chalao", "youtube"),
-    ("hey aria, camera khol ke ek photo click karo", "take_photo"),
-    ("hey aria, laptop shutdown kar do", "shutdown"),
-    ("hey aria, battery kitni bachi hai", "system_status"),
-    ("hey aria, 245 times 18 kitna hota hai", "calc"),
-    ("hey aria, Delhi ka mausam batao", "weather"),
+    ("hey astra, calculator kholo", ("open_app", "run_command")),
+    ("hey astra, Honey Singh ka gaana chalao", "youtube"),
+    ("hey astra, camera khol ke ek photo click karo", "take_photo"),
+    ("hey astra, laptop shutdown kar do", "shutdown"),
+    ("hey astra, battery kitni bachi hai", "system_status"),
+    ("hey astra, 245 times 18 kitna hota hai", "calc"),
+    ("hey astra, Delhi ka mausam batao", "weather"),
     ("jarvis, volume thoda kam karo", "volume"),
-    ("hey aria, downloads folder kholo", "open_path"),
-    ("hey aria, wifi band kar do", "wifi"),
-    ("hey aria, screenshot le lo", "screenshot"),
-    ("hey aria, gaana band karo", "media"),
-    ("hey aria, aaj ki taaza khabar sunao", ("news", "web_answer")),
-    ("hey aria, ek joke sunao", None),
-    ("hey aria, mere personal chrome se youtube kholo", ("open_url", "youtube")),
-    ("hey aria, meri screen pe kya likha hai", "read_screen"),
+    ("hey astra, downloads folder kholo", "open_path"),
+    ("hey astra, wifi band kar do", "wifi"),
+    ("hey astra, screenshot le lo", "screenshot"),
+    ("hey astra, gaana band karo", "media"),
+    ("hey astra, aaj ki taaza khabar sunao", ("news", "web_answer")),
+    ("hey astra, ek joke sunao", None),
+    ("hey astra, mere personal chrome se youtube kholo", ("open_url", "youtube")),
+    ("hey astra, meri screen pe kya likha hai", "read_screen"),
 ]
 
 
@@ -74,7 +74,7 @@ def main(real=False):
         brain.history.clear()
         blocks = speech(spoken)
         feeding = threading.Thread(target=lambda bl=blocks: [ears.q.put(b) or time.sleep(0.25) for b in bl])
-        threading.Timer(0.5, feeding.start).start()  # like a mic: real-time, after Aria starts listening
+        threading.Timer(0.5, feeding.start).start()  # like a mic: real-time, after Astra starts listening
         t = time.time()
         n = len(blocks)
         woke = ears.wait_for_wake(stop=lambda t=t, n=n: time.time() - t > n * 0.25 + 4)

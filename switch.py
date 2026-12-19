@@ -1,4 +1,4 @@
-"""Tiny on/off switch for Aria: Ctrl+Esc starts her, Ctrl+Esc again kills her (and Ollama) so all RAM is freed.
+"""Tiny on/off switch for Astra: Ctrl+Esc starts her, Ctrl+Esc again kills her (and Ollama) so all RAM is freed.
 Stdlib only (~10 MB). Uses a low-level keyboard hook because Windows reserves Ctrl+Esc for the Start menu."""
 import ctypes
 import os
@@ -15,22 +15,22 @@ user32.CallNextHookEx.argtypes = (wintypes.HHOOK, ctypes.c_int, wintypes.WPARAM,
 user32.SetWindowsHookExW.argtypes = (ctypes.c_int, ctypes.c_void_p, wintypes.HINSTANCE, wintypes.DWORD)
 user32.SetWindowsHookExW.restype = wintypes.HHOOK
 VK_ESC, VK_CTRL, WM_KEYDOWN, WM_KEYUP = 0x1B, 0x11, 0x0100, 0x0101
-aria = None
+astra = None
 
 
 def toggle():
-    global aria
-    if aria and aria.poll() is None:
-        subprocess.run(["taskkill", "/PID", str(aria.pid), "/T", "/F"], check=False, capture_output=True, creationflags=NO_WINDOW)
+    global astra
+    if astra and astra.poll() is None:
+        subprocess.run(["taskkill", "/PID", str(astra.pid), "/T", "/F"], check=False, capture_output=True, creationflags=NO_WINDOW)
         subprocess.run(["taskkill", "/IM", "ollama.exe", "/F"], check=False, capture_output=True, creationflags=NO_WINDOW)
-        aria = None
+        astra = None
         winsound.Beep(660, 120)  # low beep: off
         return
     if OLLAMA.exists():
         env = dict(os.environ, OLLAMA_MAX_LOADED_MODELS="1", OLLAMA_NUM_PARALLEL="1")
         subprocess.Popen([str(OLLAMA), "serve"], env=env, creationflags=NO_WINDOW,
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    aria = subprocess.Popen([str(ROOT / ".venv" / "Scripts" / "pythonw.exe"), "main.py"], cwd=ROOT)
+    astra = subprocess.Popen([str(ROOT / ".venv" / "Scripts" / "pythonw.exe"), "main.py"], cwd=ROOT)
     winsound.Beep(1320, 120)  # high beep: on
 
 
@@ -53,7 +53,7 @@ def on_key(code, wparam, lparam):
 
 
 if __name__ == "__main__":
-    kernel32.CreateMutexW(None, False, "AriaSwitchSingleInstance")
+    kernel32.CreateMutexW(None, False, "AstraSwitchSingleInstance")
     if kernel32.GetLastError() == 183:
         raise SystemExit
     main_thread = kernel32.GetCurrentThreadId()

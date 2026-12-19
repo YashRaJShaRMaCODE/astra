@@ -1,4 +1,4 @@
-"""Nova: a tiny orb that pops up when you say "Nova" or press the hotkey, then hides again."""
+"""Astra: a tiny orb that pops up when you say "Astra" or press the hotkey, then hides again."""
 import ctypes
 import difflib
 import json
@@ -26,7 +26,7 @@ ROOT = Path(__file__).parent
 load_user_keys()
 if sys.stdout is None:  # pythonw has no console: keep a small log file instead
     (ROOT / "data").mkdir(exist_ok=True)
-    log = ROOT / "data" / "aria.log"
+    log = ROOT / "data" / "astra.log"
     if log.exists() and log.stat().st_size > 1_000_000:
         log.replace(log.with_suffix(".old.log"))
     sys.stdout = sys.stderr = log.open("a", encoding="utf-8", buffering=1)
@@ -60,7 +60,7 @@ def say(text, ears):
     if not text:
         return
     orb.set_state("speaking", "…")
-    ears.paused = True  # don't let Nova hear herself
+    ears.paused = True  # don't let Astra hear herself
     audio, _ = mouth.synth(text)
     try:
         play(audio, text) if audio else (orb.set_state("speaking", text), Mouth.offline_say(text))
@@ -112,11 +112,11 @@ def converse(ears, brain, trusted=False):
         if not heard:
             return
         word = heard.strip(" .,!?").lower()
-        if " " not in word and difflib.SequenceMatcher(None, word, cfg["name"].lower()).ratio() > 0.4:  # just "Aria." -> ask
+        if " " not in word and difflib.SequenceMatcher(None, word, cfg["name"].lower()).ratio() > 0.4:  # just "Astra." -> ask
             say("Haan, bolo?", ears)
             first, trusted = False, True
             continue
-        if first and not trusted and not called(heard):  # stage 2 only for shaky wakes; a clear "Aria" or hotkey is trusted
+        if first and not trusted and not called(heard):  # stage 2 only for shaky wakes; a clear "Astra" or hotkey is trusted
             print("false wake:", heard, flush=True)
             return
         first = False

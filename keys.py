@@ -1,4 +1,4 @@
-"""API keys with backups: GROQ_API_KEY, GROQ_API_KEY_2, ... are tried in order; a daily budget stops runaway spend."""
+"""API keys with backups: AETHER_API_KEY, GROQ_API_KEY, GROQ_API_KEY_2, ... are tried in order; a daily budget stops runaway spend."""
 import datetime
 import json
 import os
@@ -6,7 +6,7 @@ from pathlib import Path
 
 import requests
 
-PREFIXES = ("GROQ_API_KEY", "DEEPGRAM_API_KEY")
+PREFIXES = ("AETHER_API_KEY", "GROQ_API_KEY", "DEEPGRAM_API_KEY")
 USAGE = Path(__file__).parent / "data" / "usage.json"
 
 

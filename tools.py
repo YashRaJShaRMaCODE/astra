@@ -1,4 +1,4 @@
-"""Actions Nova can take on the laptop. RISKY tools need a spoken "yes" first."""
+"""Actions Astra can take on the laptop. RISKY tools need a spoken "yes" first."""
 import datetime
 import os
 import subprocess
@@ -148,12 +148,12 @@ def brightness(direction="down", percent=None):
 
 
 def screenshot():
-    path = Path.home() / "Pictures" / f"nova_{datetime.datetime.now():%Y%m%d_%H%M%S}.png"
+    path = Path.home() / "Pictures" / f"astra_{datetime.datetime.now():%Y%m%d_%H%M%S}.png"
     _keys().screenshot(str(path))
     return f"Saved screenshot to {path.name}"
 
 
-def note(text, notes_file="~/Documents/nova_notes.md"):
+def note(text, notes_file="~/Documents/astra_notes.md"):
     path = Path(os.path.expanduser(notes_file))
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a", encoding="utf-8") as f:
@@ -209,7 +209,7 @@ def take_photo():
         return "Camera nahi mila ya koi aur app use kar raha hai"
     folder = Path.home() / "Pictures" / "Camera Roll"
     folder.mkdir(parents=True, exist_ok=True)
-    path = folder / f"aria_{datetime.datetime.now():%Y%m%d_%H%M%S}.jpg"
+    path = folder / f"astra_{datetime.datetime.now():%Y%m%d_%H%M%S}.jpg"
     cv2.imwrite(str(path), frame)
     os.startfile(path)
     return f"Photo clicked: {path.name}"

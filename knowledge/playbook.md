@@ -1,4 +1,4 @@
-# Aria playbook: how to do every common laptop task
+# Astra playbook: how to do every common laptop task
 # Format: keywords (English + Hinglish) :: exact way to do it. One line per task; only matching lines reach the prompt.
 
 ## Browser and Chrome profiles

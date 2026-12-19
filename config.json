@@ -1,5 +1,5 @@
 {
-  "name": "Aria",
+  "name": "Astra",
   "confirm_tools": [
     "shutdown",
     "restart_pc",
@@ -7,17 +7,22 @@
   ],
   "hotkey": "ctrl+alt+n",
   "chrome_profile": "Default",
-  "languages": ["english", "hindi"],
+  "languages": [
+    "english",
+    "hindi"
+  ],
   "wake_words": [
-    "aria",
-    "hey aria",
-    "ok aria",
+    "astra",
+    "hey astra",
+    "ok astra",
     "jarvis",
     "hey jarvis"
   ],
   "vosk_model": "models/vosk-model-small-en-in-0.4",
   "whisper_model": "small",
   "llm": {
+    "aether_url": "https://aether-yrs.vercel.app",
+    "aether_model": "auto/best-fast",
     "provider": "groq",
     "ollama_url": "http://localhost:11434",
     "ollama_model": "qwen2.5:3b",
@@ -31,18 +36,19 @@
   "offline_voice": "models/piper/hi_IN-priyamvada-medium.onnx",
   "silence_seconds": 0.9,
   "max_listen_seconds": 15,
-  "notes_file": "~/Documents/nova_notes.md",
+  "notes_file": "~/Documents/astra_notes.md",
   "kb_file": "data/kb.json",
   "wake_variants": [
-    "आरिया",
-    "एरिया",
-    "अरिया",
-    "आर्या",
+    "एस्ट्रा",
+    "अस्त्र",
+    "अस्त्रा",
+    "आस्त्रा",
+    "ऐस्ट्रा",
     "जार्विस",
     "जारविस",
-    "area",
-    "arya",
-    "ariya"
+    "astro",
+    "asthra",
+    "astraa"
   ],
   "wake_confidence": 0.6
 }
