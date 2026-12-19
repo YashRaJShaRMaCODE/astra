@@ -55,7 +55,9 @@ def _browse(url, profile=""):
         webbrowser.open(url)
 
 
-def open_url(url, profile=""):
+def open_url(url, profile="", background=False):
+    if background:
+        _background(urllib.parse.urlparse(url if "://" in url else "https://" + url).netloc.removeprefix("www.").split(".")[0])
     _browse(url if "://" in url else "https://" + url, profile)
     return f"Opened {url}"
 
@@ -65,8 +67,15 @@ def web_search(query, profile=""):
     return f"Searched {query}"
 
 
-def youtube(query, profile=""):
+def _background(title, wait=5):
+    """Minimise a window once it has opened, so the task keeps running out of the way."""
+    threading.Timer(wait, lambda: window("minimize", title)).start()
+
+
+def youtube(query, profile="", background=False):
     """Search YouTube and start the top video playing (falls back to the results page)."""
+    if background:
+        _background("YouTube")
     url = "https://www.youtube.com/results?search_query=" + urllib.parse.quote(query)
     try:
         import re
@@ -337,13 +346,31 @@ def window(action, name=""):
     return f"{action} {w.title[:40]}"
 
 
-TOOLS = {f.__name__: f for f in (open_app, open_url, web_search, lookup, calc, weather, youtube, type_text, press_keys,
+def click(text, double=False):
+    """Click the on-screen word or button whose text matches (Windows OCR finds where it is)."""
+    import winocr
+    k, want = _keys(), text.lower().strip()
+    for line in winocr.recognize_pil_sync(k.screenshot(), "en")["lines"]:
+        if want in line["text"].lower():
+            words = line["words"]
+            w = next((w for w in words if want.split()[0] in w["text"].lower()), words[0])["bounding_rect"]
+            k.click(w["x"] + w["width"] / 2, w["y"] + w["height"] / 2, clicks=2 if double else 1)
+            return f"Clicked {line['text'][:40]}"
+    return f"'{text}' screen pe nahi dikha"
+
+
+def scroll(direction="down", amount=5):
+    _keys().scroll((-1 if direction == "down" else 1) * 120 * int(amount))
+    return f"Scrolled {direction}"
+
+
+TOOLS = {f.__name__: f for f in (click, scroll, open_app, open_url, web_search, lookup, calc, weather, youtube, type_text, press_keys,
                                  volume, media, brightness, screenshot, note, remind, run_command, close_app,
                                  lock_pc, shutdown, take_photo, system_status, open_path, wifi, sleep_pc, restart_pc,
                                  web_answer, news, read_screen, clipboard, whatsapp, email, window)}
 
-TOOL_DOCS = "Browser tools take optional profile=<Chrome profile name>; leave it empty for his personal profile. Profiles: " + ", ".join(sorted(set(chrome_profiles().values()))) + """
-open_app(name) | open_url(url, profile) | web_search(query, profile) - opens Google | lookup(query) - Wikipedia facts so YOU can answer aloud | calc(expression) - exact math | weather(city) | youtube(query, profile) - searches AND plays top video; any song/artist request
+TOOL_DOCS = "Browser tools take optional profile=<Chrome profile name>; leave it empty for the default profile. Profiles: " + ", ".join(sorted(set(chrome_profiles().values()))) + """
+open_app(name) | open_url(url, profile) | web_search(query, profile) - opens Google | lookup(query) - Wikipedia facts so YOU can answer aloud | calc(expression) - exact math | weather(city) | youtube(query, profile, background) - searches AND plays top video; any song/artist request
 type_text(text) - types into the focused window | press_keys(keys) e.g. "ctrl+s"
 volume(direction: up|down|mute, steps)
 brightness(direction: up|down, percent) | media(action: play|pause|next|previous) - control music/videos, band/stop/ruko (also "गाना बंद करो") -> pause (never volume mute), chalao/play -> play, agla/next -> next, pichhla -> previous | screenshot() | note(text) | remind(text, minutes)
@@ -353,7 +380,9 @@ take_photo() - clicks a webcam photo | open_app("camera") - just opens camera | 
 web_answer(question) - LIVE internet answer: news, prices, scores, people, anything recent or unsure | news(topic) - headlines
 read_screen() - text on his screen ("ye kya hai", "is error ko samjhao") | clipboard() - what he copied
 whatsapp(name, message) - sends WhatsApp message | email(to, subject, body) - Gmail draft
-window(action: focus|minimize|maximize|close|minimize_all, name) - switch to / manage windows"""
+window(action: focus|minimize|maximize|close|minimize_all, name) - switch to / manage windows
+click(text, double) - clicks the visible button/link/word with that text | scroll(direction: up|down, amount) - use these to finish any on-screen task step by step
+open_url/youtube take background=true when the user says "background me" / "peeche chalne do": it runs minimised. Default: open in front so they can see it."""
 
 
 def execute(action, **extra):

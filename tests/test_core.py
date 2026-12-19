@@ -66,7 +66,7 @@ def test_calc_is_exact_and_safe():
 
 def test_called_only_when_sentence_opens_with_name():
     from main import called
-    for yes in ["Hey Astra, calculator kholo", "हे एस्ट्रा कैमरा खोलो", "K-Astra gaana band karo", "Jarvis volume kam karo"]:
+    for yes in ["Hey Astra, calculator kholo", "हे एस्ट्रा कैमरा खोलो", "K-Astra gaana band karo", "Jarvis volume kam karo", "wake up Astra youtube kholo"]:
         assert called(yes), yes
     for no in ["maine bola ye extra dekh lo", "आज Iron Man देखी, Jarvis कूल था", "The delivery area is large", "मम्मी ने बोला"]:
         assert not called(no), no

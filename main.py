@@ -90,7 +90,7 @@ def notify(ears):
     return lambda msg: say(msg, ears)
 
 
-GREETINGS = {"hey", "hi", "he", "k", "ok", "okay", "hello", "o", "के", "हे", "है", "ओके", "हाय", "ए"}
+GREETINGS = {"wake", "up", "utho", "uth", "jaago", "वेक", "अप", "उठो", "hey", "hi", "he", "k", "ok", "okay", "hello", "o", "के", "हे", "है", "ओके", "हाय", "ए"}
 
 
 def called(text):
