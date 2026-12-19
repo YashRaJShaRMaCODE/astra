@@ -16,7 +16,7 @@ The installer sets up Python, downloads the offline wake-word model and voice, a
 
 ## Use
 
-- **Ctrl+Esc** turns Astra on (high beep) or off (low beep). Off means no mic and no RAM used.
+- Astra starts with Windows. **Ctrl+Alt+A** turns her off (low beep) or on (high beep). Off means no mic and no RAM used.
 - Say **"Astra"** (or "Hey Astra", or "Jarvis"), or press **Ctrl+Alt+N**. A small orb appears at the bottom of the screen while she listens and hides when she is done.
 - Talk while you work. If she needs a detail she asks and keeps listening.
 - Risky actions (shutdown, restart, sending WhatsApp messages) wait for a spoken "haan".

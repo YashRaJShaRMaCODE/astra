@@ -66,5 +66,5 @@ foreach ($place in [Environment]::GetFolderPath("Programs"), [Environment]::GetF
 }
 
 Start-Process (Join-Path $dir ".venv\Scripts\pythonw.exe") "switch.py" -WorkingDirectory $dir
-Write-Host "`n  Done. Press Ctrl+Esc to wake Astra, then say 'Astra' or press Ctrl+Alt+N." -ForegroundColor Green
+Write-Host "`n  Done. Astra is on: say 'Astra' or press Ctrl+Alt+N. Ctrl+Alt+A turns her off or on." -ForegroundColor Green
 Write-Host "  Uninstall: delete $dir and the Astra shortcuts.`n"

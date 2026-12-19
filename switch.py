@@ -1,5 +1,5 @@
-"""Tiny on/off switch for Astra: Ctrl+Esc starts her, Ctrl+Esc again kills her (and Ollama) so all RAM is freed.
-Stdlib only (~10 MB). Uses a low-level keyboard hook because Windows reserves Ctrl+Esc for the Start menu."""
+"""Tiny on/off switch for Astra: starts her at login; Ctrl+Alt+A turns her off (frees all RAM, Ollama too) and on again.
+Stdlib only (~10 MB)."""
 import ctypes
 import os
 import subprocess
@@ -11,10 +11,6 @@ ROOT = Path(__file__).parent
 OLLAMA = Path(os.environ["LOCALAPPDATA"]) / "Programs" / "Ollama" / "ollama.exe"
 NO_WINDOW = 0x08000000
 user32, kernel32 = ctypes.windll.user32, ctypes.windll.kernel32
-user32.CallNextHookEx.argtypes = (wintypes.HHOOK, ctypes.c_int, wintypes.WPARAM, wintypes.LPARAM)
-user32.SetWindowsHookExW.argtypes = (ctypes.c_int, ctypes.c_void_p, wintypes.HINSTANCE, wintypes.DWORD)
-user32.SetWindowsHookExW.restype = wintypes.HHOOK
-VK_ESC, VK_CTRL, WM_KEYDOWN, WM_KEYUP = 0x1B, 0x11, 0x0100, 0x0101
 astra = None
 
 
@@ -34,31 +30,14 @@ def toggle():
     winsound.Beep(1320, 120)  # high beep: on
 
 
-class KBD(ctypes.Structure):
-    _fields_ = [("vk", wintypes.DWORD), ("scan", wintypes.DWORD), ("flags", wintypes.DWORD),
-                ("time", wintypes.DWORD), ("extra", ctypes.c_size_t)]
-
-
-HOOK = ctypes.WINFUNCTYPE(ctypes.c_long, ctypes.c_int, wintypes.WPARAM, wintypes.LPARAM)
-
-
-@HOOK
-def on_key(code, wparam, lparam):
-    vk = ctypes.cast(lparam, ctypes.POINTER(KBD))[0].vk
-    if code == 0 and vk == VK_ESC and user32.GetAsyncKeyState(VK_CTRL) & 0x8000:
-        if wparam == WM_KEYDOWN:
-            user32.PostThreadMessageW(main_thread, 0x8001, 0, 0)  # toggle outside the hook (hooks must return fast)
-        return 1  # swallow it so the Start menu doesn't open
-    return user32.CallNextHookEx(None, code, wparam, lparam)
-
-
 if __name__ == "__main__":
     kernel32.CreateMutexW(None, False, "AstraSwitchSingleInstance")
     if kernel32.GetLastError() == 183:
         raise SystemExit
-    main_thread = kernel32.GetCurrentThreadId()
-    hook = user32.SetWindowsHookExW(13, ctypes.cast(on_key, ctypes.c_void_p), None, 0)  # WH_KEYBOARD_LL
+    if not user32.RegisterHotKey(None, 1, 0x1 | 0x2 | 0x4000, ord("A")):  # Ctrl+Alt+A, no repeat
+        winsound.Beep(300, 400)  # taken by another app: Astra still starts, toggle via the Start-menu shortcut
+    toggle()  # on at login and after every install, so "Astra" works straight away
     msg = wintypes.MSG()
     while user32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
-        if msg.message == 0x8001:
+        if msg.message == 0x0312:  # WM_HOTKEY
             toggle()
