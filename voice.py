@@ -6,6 +6,7 @@ import queue
 import re
 import time
 import wave
+from pathlib import Path
 
 import numpy as np
 import webrtcvad
@@ -179,7 +180,7 @@ class Ears:
 class Mouth:
     def __init__(self, voice, rate="+0%", pitch="+0Hz", offline_voice=None):
         self.voice, self.rate, self.pitch = voice, rate, pitch
-        self.offline_voice, self.piper = offline_voice, None
+        self.offline_voice, self.piper, self.kokoro = offline_voice, None, None
 
     def voice_for(self, text):
         """Hindi/English/Hinglish -> Indian voice; any other script -> a voice that speaks 90+ languages."""
@@ -191,7 +192,11 @@ class Mouth:
         return "hi-IN-SwaraNeural" if hindi > len(letters) * 0.3 else self.voice
 
     def synth(self, text):
-        """Return (audio bytes, mime): edge-tts online, Piper offline, (None, None) if both fail."""
+        """Return (audio bytes, mime): Kokoro on-device first, then edge-tts, then Piper; (None, None) if all fail."""
+        if self.voice_for(text) != "en-US-EmmaMultilingualNeural":  # Kokoro speaks Hindi + Hinglish, not other scripts
+            wav = self.local(text)
+            if wav:
+                return wav, "audio/wav"
         try:
             import edge_tts
 
@@ -207,6 +212,23 @@ class Mouth:
         except Exception:  # offline or edge-tts down -> Piper
             mp3 = None
         return self.offline(text)
+
+    def local(self, text):
+        """Kokoro-82M, natural on-device voice; None if the model isn't downloaded."""
+        try:
+            if self.kokoro is None:
+                from kokoro_onnx import Kokoro
+                d = Path(__file__).parent / "models" / "kokoro"
+                self.kokoro = Kokoro(str(d / "kokoro-v1.0.onnx"), str(d / "voices-v1.0.bin"))
+            hindi = any("\u0900" <= ch <= "\u097f" for ch in text)
+            samples, sr = self.kokoro.create(text, voice="hf_alpha", lang="hi" if hindi else "en-us")
+            buf = io.BytesIO()
+            with wave.open(buf, "wb") as w:
+                w.setnchannels(1); w.setsampwidth(2); w.setframerate(sr)
+                w.writeframes((samples.clip(-1, 1) * 32767).astype("<i2").tobytes())
+            return buf.getvalue()
+        except Exception:
+            return None
 
     def offline(self, text):
         """Piper neural voice, fully on-device; loaded only the first time we're offline."""

@@ -30,7 +30,7 @@ Ring colours: purple idle, teal listening, pink speaking, orange working, red er
 | Wake word | | [Vosk](https://github.com/alphacep/vosk-api) grammar spotting (any name, no training) |
 | Ears | Groq Whisper (if `GROQ_API_KEY` is set) | [faster-whisper](https://github.com/SYSTRAN/faster-whisper) |
 | Brain | Aether API (`AETHER_API_KEY`), then Groq | [Ollama](https://github.com/ollama/ollama) (`qwen2.5:3b`) |
-| Voice | [edge-tts](https://github.com/rany2/edge-tts) | [Piper](https://github.com/rhasspy/piper) Hindi voice |
+| Voice | [Kokoro](https://github.com/thewh1teagle/kokoro-onnx) on-device | edge-tts, then Piper |
 | Hands | ~40 tools: apps, browser, keyboard, volume, screenshots, screen OCR, camera, PowerShell | same |
 
 With an Aether key every request counts against your Aether account, so usage shows up on the Aether usage page.

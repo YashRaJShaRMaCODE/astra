@@ -29,7 +29,13 @@ Write-Host "  Installing packages (a few minutes the first time)..."
 .\.venv\Scripts\python -m pip install -q -r requirements.txt
 
 # 4. Offline ears and voice
-New-Item -ItemType Directory -Force "models\piper" | Out-Null
+New-Item -ItemType Directory -Force "models\piper","models\kokoro" | Out-Null
+foreach ($f in "kokoro-v1.0.onnx","voices-v1.0.bin") {
+  if (-not (Test-Path "models\kokoro\$f")) {
+    Write-Host "Downloading natural voice ($f)..."
+    Invoke-WebRequest "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.1/$f" -OutFile "models\kokoro\$f"
+  }
+}
 if (-not (Test-Path "models\vosk-model-small-en-in-0.4")) {
   Write-Host "  Downloading wake-word model (36 MB)..."
   Invoke-WebRequest "https://alphacephei.com/vosk/models/vosk-model-small-en-in-0.4.zip" -OutFile "$env:TEMP\vosk.zip"
