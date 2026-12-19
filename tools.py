@@ -293,6 +293,49 @@ def read_screen():
     return winocr.recognize_pil_sync(_keys().screenshot(), "en")["text"][:1500] or "Screen pe text nahi mila"
 
 
+def _vision(prompt):
+    """Ask a vision model (Aether, then Groq) about the current screen. Returns (answer or None, screen size)."""
+    import base64
+    import io
+
+    import keys
+    shot = _keys().screenshot()
+    size = shot.size
+    shot.thumbnail((1280, 1280))
+    buf = io.BytesIO()
+    shot.convert("RGB").save(buf, "JPEG", quality=80)
+    msg = [{"role": "user", "content": [{"type": "text", "text": prompt}, {"type": "image_url", "image_url": {
+        "url": "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode()}}]}]
+    for prefix, url, model in (("AETHER_API_KEY", "https://aether-yrs.vercel.app/v1/chat/completions", "aether-vision"),
+                               ("GROQ_API_KEY", "https://api.groq.com/openai/v1/chat/completions", "qwen/qwen3.8-27b")):
+        if keys.keys(prefix):
+            try:
+                return keys.post(prefix, url, timeout=40, json={"model": model, "messages": msg}).json()["choices"][0]["message"]["content"], size
+            except Exception as e:
+                print("vision fallback:", prefix, e, flush=True)
+    return None, size
+
+
+def look(question="What is on the screen?"):
+    """Show the screen to a vision model so she understands icons, images and layout, not just text."""
+    answer, _ = _vision(question + " Answer in 1-3 short sentences.")
+    return answer[:800] if answer else read_screen()
+
+
+def locate(target):
+    """Screen (x, y) of a control in the front window whose accessible name matches (icons and buttons without
+    visible text included), via Windows UI Automation, the same tree screen readers use. None if not found."""
+    import uiautomation as uia
+    want = target.lower().strip()
+    for ctrl, _depth in uia.WalkControl(uia.GetForegroundControl(), maxDepth=25):
+        name = (ctrl.Name or "").lower()
+        if want in name and ctrl.IsEnabled and not ctrl.IsOffscreen:
+            r = ctrl.BoundingRectangle
+            if r.width() > 0:
+                return r.xcenter(), r.ycenter()
+    return None
+
+
 def clipboard():
     """Whatever he copied (Ctrl+C), so you can summarise/translate/reply to it."""
     import pyperclip
@@ -356,6 +399,10 @@ def click(text, double=False):
             w = next((w for w in words if want.split()[0] in w["text"].lower()), words[0])["bounding_rect"]
             k.click(w["x"] + w["width"] / 2, w["y"] + w["height"] / 2, clicks=2 if double else 1)
             return f"Clicked {line['text'][:40]}"
+    spot = locate(text)  # icons and buttons without visible text: ask Windows' accessibility tree
+    if spot:
+        k.click(*spot, clicks=2 if double else 1)
+        return f"Clicked {text}"
     return f"'{text}' screen pe nahi dikha"
 
 
@@ -364,7 +411,7 @@ def scroll(direction="down", amount=5):
     return f"Scrolled {direction}"
 
 
-TOOLS = {f.__name__: f for f in (click, scroll, open_app, open_url, web_search, lookup, calc, weather, youtube, type_text, press_keys,
+TOOLS = {f.__name__: f for f in (click, scroll, look, open_app, open_url, web_search, lookup, calc, weather, youtube, type_text, press_keys,
                                  volume, media, brightness, screenshot, note, remind, run_command, close_app,
                                  lock_pc, shutdown, take_photo, system_status, open_path, wifi, sleep_pc, restart_pc,
                                  web_answer, news, read_screen, clipboard, whatsapp, email, window)}
@@ -378,10 +425,10 @@ run_command(command) - PowerShell; use it for ANY laptop task no other tool cove
 lock_pc() | shutdown() | restart_pc() | sleep_pc()
 take_photo() - clicks a webcam photo | open_app("camera") - just opens camera | system_status() - battery, CPU, RAM | open_path(name) - folders like downloads/documents or any file by name | wifi(state: on|off)
 web_answer(question) - LIVE internet answer: news, prices, scores, people, anything recent or unsure | news(topic) - headlines
-read_screen() - text on his screen ("ye kya hai", "is error ko samjhao") | clipboard() - what he copied
+read_screen() - text on their screen ("is error ko samjhao") | look(question) - SEES the screen (images, icons, layout, "ye kya hai", "kaunsa button dabau") | clipboard() - what he copied
 whatsapp(name, message) - sends WhatsApp message | email(to, subject, body) - Gmail draft
 window(action: focus|minimize|maximize|close|minimize_all, name) - switch to / manage windows
-click(text, double) - clicks the visible button/link/word with that text | scroll(direction: up|down, amount) - use these to finish any on-screen task step by step
+click(text, double) - clicks a visible button/link/icon by its text or a short description | scroll(direction: up|down, amount) - use these to finish any on-screen task step by step
 open_url/youtube take background=true when the user says "background me" / "peeche chalne do": it runs minimised. Default: open in front so they can see it."""
 
 

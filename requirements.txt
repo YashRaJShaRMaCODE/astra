@@ -15,3 +15,6 @@ webrtcvad-wheels
 pycaw
 opencv-python-headless
 winocr
+uiautomation
+pygetwindow
+pyperclip

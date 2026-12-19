@@ -38,13 +38,22 @@ manual = threading.Event()
 orb: Orb  # created in __main__ before any thread starts
 
 
-def play(audio, text=""):
-    """Decode MP3/WAV, play it, pulse the orb with loudness and reveal caption words in sync."""
+def play(audio, text="", ears=None):
+    """Decode MP3/WAV, play it, pulse the orb with loudness and reveal caption words in sync.
+    Stops early (returns True) on the hotkey/orb click, or when the user talks over her on earphones."""
     snd = miniaudio.decode(audio, output_format=miniaudio.SampleFormat.SIGNED16, nchannels=1, sample_rate=24000)
     pcm = np.frombuffer(snd.samples, dtype=np.int16)
     sd.play(pcm, 24000)
     win, start, words, shown = 2400, time.time(), text.split(), 0  # 0.1 s loudness windows
+    barge = ears is not None and not orb.captions  # captions off = earphones, so the mic can't hear her
+    if ears:
+        ears.recent, ears.barge = [], 0
     while (i := int((time.time() - start) * 24000)) < len(pcm):
+        if manual.is_set() or (barge and ears.talking_over()):
+            manual.clear()
+            sd.stop()
+            orb.level(0)
+            return True
         n = min(len(words), int(len(words) * i / len(pcm)) + 1)
         if words and n != shown:
             shown = n
@@ -54,21 +63,26 @@ def play(audio, text=""):
         time.sleep(0.05)
     sd.wait()
     orb.level(0)
+    return False
 
 
 def say(text, ears):
+    """Speak; returns True if the user cut her off (then their words are already buffered)."""
     if not text:
-        return
+        return False
     orb.set_state("speaking", "…")
     ears.paused = True  # don't let Astra hear herself
     audio, _ = mouth.synth(text)
+    cut = False
     try:
-        play(audio, text) if audio else (orb.set_state("speaking", text), Mouth.offline_say(text))
+        cut = play(audio, text, ears) if audio else (orb.set_state("speaking", text), Mouth.offline_say(text), False)[2]
     except Exception:
         Mouth.offline_say(text)
-    time.sleep(0.6)  # let speaker echo die out
-    ears.flush()
+    if not cut:
+        time.sleep(0.6)  # let speaker echo die out
+        ears.flush()
     ears.paused = False
+    return cut
 
 
 EARPHONES = ("headphone", "headset", "earphone", "airdopes", "buds", "airpods", "hands-free", "earbud")
@@ -124,7 +138,7 @@ def converse(ears, brain, trusted=False):
         orb.set_state("thinking", f"“{heard}”")
         reply = brain.think(heard)
         print("reply:", reply, flush=True)
-        say(reply["say"], ears)
+        cut = say(reply["say"], ears)
         results = []
         for action in reply["actions"]:
             if action.get("tool") in CONFIRM:
@@ -143,11 +157,12 @@ def converse(ears, brain, trusted=False):
                 say(brain.think("[tool results] " + "; ".join(results) + " -> answer me now, no actions.")["say"], ears)
             else:
                 brain.tell("; ".join(results))
-        if not reply.get("expect_reply"):
+        first, trusted = cut, trusted or cut  # cut off mid-sentence: listen again, keeping what they already said
+        if not (reply.get("expect_reply") or cut):
             return
 
 
-ANSWER_TOOLS = {"run_command", "lookup", "weather", "system_status", "calc", "web_answer", "news", "read_screen", "clipboard"}
+ANSWER_TOOLS = {"run_command", "lookup", "weather", "system_status", "calc", "web_answer", "news", "read_screen", "clipboard", "look"}
 MODS = {"alt": 1, "ctrl": 2, "shift": 4, "win": 8}
 
 

@@ -44,7 +44,17 @@ class Ears:
                                         callback=lambda d, *_: self.q.put(bytes(d)))
         self.stream.start()
         self.paused = False
+        self.barge = 0
         self.vad = webrtcvad.Vad(2)
+
+    def talking_over(self):
+        """Non-blocking barge-in check while Astra speaks: True once the user has talked for ~0.5 s."""
+        while not self.q.empty():
+            raw = self.q.get_nowait()
+            voiced = sum(self.vad.is_speech(raw[i:i + 960], RATE) for i in range(0, len(raw) - 959, 960))
+            self.barge = self.barge + 1 if voiced >= 5 else 0
+            self.recent = (getattr(self, "recent", []) + [raw])[-8:]  # keep what they said so listen() hears it
+        return self.barge >= 2
 
     def _drain(self):
         while not self.q.empty():
