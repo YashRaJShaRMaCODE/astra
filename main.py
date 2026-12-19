@@ -7,6 +7,7 @@ import sys
 import threading
 import time
 import winsound
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import miniaudio
@@ -72,12 +73,21 @@ def say(text, ears):
         return False
     orb.set_state("speaking", "…")
     ears.paused = True  # don't let Astra hear herself
-    audio, _ = mouth.synth(text)
+    # Speak sentence by sentence: the next one is synthesized while the current one plays.
+    parts = [p for p in re.split(r"(?<=[.!?।])\s+", text) if p.strip()] or [text]
     cut = False
-    try:
-        cut = play(audio, text, ears) if audio else (orb.set_state("speaking", text), Mouth.offline_say(text), False)[2]
-    except Exception:
-        Mouth.offline_say(text)
+    with ThreadPoolExecutor(1) as pool:
+        jobs = [pool.submit(mouth.synth, p) for p in parts]
+        for part, job in zip(parts, jobs):
+            try:
+                audio, _ = job.result()
+                cut = play(audio, part, ears) if audio else (orb.set_state("speaking", part), Mouth.offline_say(part), False)[2]
+            except Exception:
+                Mouth.offline_say(part)
+            if cut:
+                for j in jobs:
+                    j.cancel()
+                break
     if not cut:
         time.sleep(0.6)  # let speaker echo die out
         ears.flush()
