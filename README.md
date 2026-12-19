@@ -3,7 +3,7 @@
 Aria stays hidden. Say **"Aria"** or press **Ctrl+Alt+N** and a tiny orb pops up at the bottom-centre; it hides again when done. Talk while you keep working. 100% free and works without internet: brain (Ollama), ears (Vosk + Whisper) and offline voice (Piper) all run on your laptop. With internet she uses the nicer edge-tts voice.
 
 ## Start
-Double-click `start.bat`.
+Double-click `start.bat`. It starts only a tiny switch (~20 MB). Press **Ctrl+Esc** to turn Aria on (high beep), Ctrl+Esc again to turn her off (low beep): Aria and Ollama are killed, the mic is released and the RAM is freed.
 Auto-start with Windows: press Win+R, type `shell:startup`, and drop a shortcut to `start.bat` there.
 
 ## What she can do
