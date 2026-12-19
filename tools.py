@@ -417,20 +417,31 @@ def window(action, name=""):
 
 
 def click(text, double=False):
-    """Click the on-screen word or button whose text matches (Windows OCR finds where it is)."""
+    """Click the on-screen word or button whose text matches. Looks in the window in front first
+    (Windows OCR, then the accessibility tree), and only then anywhere else on screen."""
+    import pygetwindow
     import winocr
     k, want = _keys(), text.lower().strip()
-    for line in winocr.recognize_pil_sync(k.screenshot(), "en")["lines"]:
-        if want in line["text"].lower():
-            words = line["words"]
-            w = next((w for w in words if want.split()[0] in w["text"].lower()), words[0])["bounding_rect"]
-            k.click(w["x"] + w["width"] / 2, w["y"] + w["height"] / 2, clicks=2 if double else 1)
-            return f"Clicked {line['text'][:40]}"
-    spot = locate(text)  # icons and buttons without visible text: ask Windows' accessibility tree
-    if spot:
-        k.click(*spot, clicks=2 if double else 1)
-        return f"Clicked {text}"
-    return f"'{text}' screen pe nahi dikha"
+    f = pygetwindow.getActiveWindow()
+    lines = [ln for ln in winocr.recognize_pil_sync(k.screenshot(), "en")["lines"] if want in ln["text"].lower()]
+
+    def spot(line):
+        w = next((w for w in line["words"] if want.split()[0] in w["text"].lower()), line["words"][0])["bounding_rect"]
+        return w["x"] + w["width"] / 2, w["y"] + w["height"] / 2
+
+    inside = [ln for ln in lines if f and f.left <= spot(ln)[0] <= f.right and f.top <= spot(ln)[1] <= f.bottom]
+    target = (spot(inside[0]) if inside else None) or locate(text) or (spot(lines[0]) if lines else None)
+    if not target:
+        return f"'{text}' screen pe nahi dikha"
+    _glide(k, *target)
+    k.click(clicks=2 if double else 1)
+    return f"Clicked {text}"
+
+
+def _glide(k, x, y):
+    """Move the pointer visibly to the target first, so they can see what she is about to click."""
+    k.moveTo(x, y, duration=0.35, tween=k.easeOutQuad)
+    time.sleep(0.15)
 
 
 def scroll(direction="down", amount=5):
@@ -470,6 +481,19 @@ def execute(action, **extra):
         if k in fn.__code__.co_varnames:
             args.setdefault(k, v)
     try:
-        return fn(**args)
+        result = fn(**args)
     except Exception as e:  # report, never crash the assistant
         return f"{action['tool']} failed: {e}"
+    if action["tool"] in SCREEN_TOOLS and "background" not in str(args):  # check-step: what actually happened on screen
+        time.sleep(1.2)
+        result += f" (now in front: {front_title()})"
+    return result
+
+
+SCREEN_TOOLS = {"click", "open_app", "open_url", "youtube", "youtube_search", "web_search", "window", "press_keys", "type_text", "close_app"}
+
+
+def front_title():
+    import pygetwindow
+    w = pygetwindow.getActiveWindow()
+    return (w.title[:60] if w and w.title else "desktop")
