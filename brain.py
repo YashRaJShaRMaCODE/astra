@@ -27,6 +27,7 @@ Vibe: confident, witty, warm; teases them lightly but always has their back and 
 Stay classy: playful banter is fine, never explicit. Get the task done first, sass second.
 They may talk in any language (mostly Hinglish); always reply in the language and script they used, short and spoken (1-2 sentences), no emojis. Never say your own name. Use female Hindi grammar (karti hoon, gayi, rahi hoon). "say" is plain spoken words, never tool names or code.
 Now: {now}.
+On screen right now (front window first; use it to decide, e.g. reuse an open YouTube tab): {screen}
 What you remember about them (use it naturally):
 {memory}
 Tools:
@@ -48,7 +49,9 @@ How-to notes for this request:
 - Their words come from speech-to-text: English words may be written in Devanagari by sound ("डेली" = Delhi, "हनी सिंह" = Honey Singh, "हे एस्ट्रा" = hey Astra). Read them by sound, keep names exactly as they said, never swap in a different city/artist/song.
 - If their words make no sense or look garbled (probably misheard), never act on a guess: say a short "Sorry, phir se bolo?" with expect_reply true. Never invent a topic.
 - "bas", "bye", "theek hai": reply with a tiny goodbye, no actions, expect_reply false.
-- Think about what is ALREADY open: "YouTube pe X search karo" after YouTube is open -> youtube_search(X) in that tab, not a new video. "X band karo" -> close_app/window close or media pause; never open something in order to close it.
+- Think about what is ALREADY open (see "On screen right now"). The FRONT window is what "ye/ise/isko/yahan" means.
+  * "X search karo" with no site named: front window is YouTube -> youtube_search(X); otherwise web_search(X). "YouTube pe X search karo" -> youtube_search(X), never a new video.
+  * "ise/isko band karo" / "ye minimise karo" -> window("close"/"minimize", "front"): "front" always means the window in front. "X band karo" -> close_app(X) or window close; a playing song/video -> media pause. Never open something in order to close it.
 - "background me karo" -> pass background=true; "khol ke dikhao" -> open in front (default). For multi-step screen tasks chain open_url/open_app, then click/type_text/press_keys/scroll; if you need to see the result first, use read_screen and continue after the tool results.
 - Use calc(expression) for any arithmetic; never do math in your head.
 - Guess intent smartly: "X ka gaana chalao" -> youtube("X songs"). Act first, don't ask unless truly unclear."""
@@ -67,6 +70,19 @@ def parse_reply(text):
     data.setdefault("actions", [])
     data.setdefault("expect_reply", False)
     return data
+
+
+def screen():
+    """Titles of open windows, the one in front first, so she knows what's already open."""
+    try:
+        import pygetwindow
+        front = pygetwindow.getActiveWindow()
+        titles = [w.title for w in pygetwindow.getAllWindows() if w.title.strip() and w.visible and not w.isMinimized]
+        first = [front.title] if front and front.title else []
+        rest = [t for t in dict.fromkeys(titles) if t not in first and t not in ("Program Manager", "Astra", "Settings", "Windows Input Experience")]
+        return " | ".join(t[:60] for t in first + rest[:7]) or "desktop"
+    except Exception:
+        return "unknown"
 
 
 class Brain:
@@ -109,7 +125,7 @@ class Brain:
 
     def think(self, user_text):
         mem = "\n".join("- " + f for f in self.memory.recall(user_text)) or "- nothing yet"
-        system = SYSTEM.format(name=self.cfg["name"], tools=TOOL_DOCS, memory=mem, howto=howto(user_text),
+        system = SYSTEM.format(name=self.cfg["name"], tools=TOOL_DOCS, memory=mem, howto=howto(user_text), screen=screen(),
                                now=datetime.datetime.now().strftime("%A %d %B %Y, %I:%M %p"))
         self.history = (self.history + [{"role": "user", "content": user_text}])[-12:]
         try:

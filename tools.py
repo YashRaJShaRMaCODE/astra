@@ -402,7 +402,12 @@ def window(action, name=""):
     if action == "minimize_all":
         _keys().hotkey("win", "d")
         return "Desktop"
-    wins = [w for w in pygetwindow.getAllWindows() if name.lower() in w.title.lower() and w.title]
+    if name.lower() in ("front", "this", "ye", "ise"):  # the window they're looking at, never Astra's own orb
+        front = pygetwindow.getActiveWindow()
+        wins = [w for w in [front, *pygetwindow.getAllWindows()] if w and w.title.strip() and w.visible
+                and w.title not in ("Astra", "Program Manager", "Settings", "Windows Input Experience")][:1]
+    else:
+        wins = [w for w in pygetwindow.getAllWindows() if name.lower() in w.title.lower() and w.title]
     if not wins:
         return f"{name} window nahi mili"
     w = wins[0]
@@ -449,7 +454,7 @@ take_photo() - clicks a webcam photo | open_app("camera") - just opens camera | 
 web_answer(question) - LIVE internet answer: news, prices, scores, people, anything recent or unsure | news(topic) - headlines
 read_screen() - text on their screen ("is error ko samjhao") | look(question) - SEES the screen (images, icons, layout, "ye kya hai", "kaunsa button dabau") | clipboard() - what he copied
 whatsapp(name, message) - sends WhatsApp message | email(to, subject, body) - Gmail draft
-window(action: focus|minimize|maximize|close|minimize_all, name) - switch to / manage windows
+window(action: focus|minimize|maximize|close|minimize_all, name) - name "front" = the window in front - switch to / manage windows
 click(text, double) - clicks a visible button/link/icon by its text or a short description | scroll(direction: up|down, amount) - use these to finish any on-screen task step by step
 open_url/youtube take background=true when the user says "background me" / "peeche chalne do": it runs minimised. Default: open in front so they can see it."""
 
