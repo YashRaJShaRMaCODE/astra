@@ -20,6 +20,9 @@ The installer sets up Python, downloads the offline wake-word model and voice, a
 - Say **"Astra"** (or "Hey Astra", or "Jarvis"), or press **Ctrl+Alt+N**. A small orb appears at the bottom of the screen while she listens and hides when she is done.
 - Talk while you work. If she needs a detail she asks and keeps listening.
 - Risky actions (shutdown, restart, sending WhatsApp messages) wait for a spoken "haan".
+- **"Astra so jao"** / "chup raho" puts her to sleep: she ignores everything until **"Astra jaag jao"** or the hotkey.
+- She knows which window is in front: "ise band karo" closes it, "X search karo" on YouTube searches right there.
+- Something not working? Run `.venv\Scripts\python doctor.py` in `%LOCALAPPDATA%\Astra` for a plain-words checklist.
 
 Ring colours: purple idle, teal listening, pink speaking, orange working, red error.
 
