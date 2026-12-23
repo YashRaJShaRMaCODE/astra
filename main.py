@@ -34,7 +34,7 @@ if sys.stdout is None:  # pythonw has no console: keep a small log file instead
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 print(time.strftime("%Y-%m-%d %H:%M"), "start", flush=True)
 cfg = json.loads((ROOT / "config.json").read_text(encoding="utf-8"))
-CONFIRM = set(cfg.get("confirm_tools", ["shutdown"]))  # tools that still need a spoken "yes"
+CONFIRM = tools.RISKY | set(cfg.get("confirm_tools", []))  # these always need a spoken "yes"; config can only add more
 manual = threading.Event()
 orb: Orb  # created in __main__ before any thread starts
 

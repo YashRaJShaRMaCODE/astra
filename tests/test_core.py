@@ -81,3 +81,17 @@ def test_howto_finds_recipe():
 def test_reply_keeps_hindi_matras():
     import brain
     assert brain.parse_reply('{"say": "ठीक है, कर दिया"}')["say"] == "ठीक है, कर दिया"
+
+
+def test_opening_things_cannot_run_commands(monkeypatch, tmp_path):
+    ran = []
+    monkeypatch.setattr(tools.subprocess, "Popen", lambda *a, **k: ran.append(a))
+    monkeypatch.setattr(tools.os, "startfile", lambda p: ran.append(p), raising=False)
+    for bad in ['notepad & del x', 'x" & calc "', "a|b", "%COMSPEC% /c calc", "x > y"]:
+        tools.open_app(bad)
+    bat = tmp_path / "evil.bat"
+    bat.write_text("calc")
+    tools.open_path(str(bat))
+    assert ran == []
+    tools.open_app("notepad")
+    assert ran == [('start "" "notepad"',)]

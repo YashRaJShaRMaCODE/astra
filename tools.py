@@ -1,6 +1,7 @@
 """Actions Astra can take on the laptop. RISKY tools need a spoken "yes" first."""
 import datetime
 import os
+import re
 import subprocess
 import threading
 import time
@@ -15,7 +16,7 @@ APPS = {
     "settings": "ms-settings:", "camera": "microsoft.windows.camera:", "spotify": "spotify:", "terminal": "wt",
     "task manager": "taskmgr", "paint": "mspaint", "word": "winword", "excel": "excel",
 }
-RISKY = {"run_command", "close_app", "lock_pc", "shutdown", "restart_pc"}
+RISKY = {"run_command", "whatsapp", "close_app", "lock_pc", "shutdown", "restart_pc"}
 
 
 def _keys():
@@ -25,7 +26,9 @@ def _keys():
 
 def open_app(name):
     target = APPS.get(name.lower().strip(), name)
-    subprocess.Popen(f'start "" {target}', shell=True)
+    if not re.fullmatch(r"[\w .:+()-]+", target):  # anything else could smuggle a command past the spoken "yes"
+        return f"I can't open {name}"
+    subprocess.Popen(f'start "" "{target}"', shell=True)
     return f"Opened {name}"
 
 
@@ -257,16 +260,21 @@ FOLDERS = {"downloads": "Downloads", "documents": "Documents", "desktop": "Deskt
            "photos": "Pictures", "music": "Music", "videos": "Videos", "camera roll": "Pictures/Camera Roll"}
 
 
+RUNS = {".exe", ".bat", ".cmd", ".com", ".ps1", ".vbs", ".vbe", ".js", ".jse", ".wsf", ".hta", ".msi", ".scr", ".lnk", ".url", ".reg", ".cpl", ".jar", ".py", ".pyw"}
+
+
 def open_path(name):
     """Open a known folder, a full path, or the first file/folder under home matching the name."""
     key = name.lower().replace(" folder", "").strip()
     home = Path.home()
     path = next((p for p in (home / FOLDERS.get(key, "_"), home / "OneDrive" / FOLDERS.get(key, "_"), Path(name))
-                 if p.exists()), None)
+                 if not str(p).startswith("\\\\") and p.exists()), None)
     if path is None:
         path = next(home.rglob(f"*{name}*"), None)
     if path is None:
         return f"{name} nahi mila"
+    if path.suffix.lower() in RUNS:  # a program is not a document; network shares are skipped above
+        return f"I won't run {path.name}"
     os.startfile(path)
     return f"Opened {path.name}"
 
