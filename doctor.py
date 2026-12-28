@@ -60,7 +60,8 @@ def checks():
     if not local:
         yield "Ollama (answers without internet)", False, "install it from ollama.com, then run: ollama pull " + cfg["llm"]["ollama_model"], False
     yield "Wake-word model", (ROOT / cfg["vosk_model"]).exists(), "re-run the installer", True
-    yield "Natural voice (Kokoro)", (ROOT / "models/kokoro/kokoro-v1.0.onnx").exists(), "re-run the installer", False
+    yield "Voice lock model", (ROOT / "models/speaker.onnx").exists(), "re-run the installer", False
+    yield "Voice lock (answers only you)", (ROOT / "data/voice.npz").exists(), 'say: "Astra, meri awaaz seekho"', False
     yield "Offline voice (Piper)", (ROOT / cfg["offline_voice"]).exists(), "re-run the installer", False
     import sounddevice as sd
     for kind, name, fix in (("input", "Microphone", "plug one in, or turn it on in Windows Settings > System > Sound"),

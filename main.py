@@ -197,7 +197,7 @@ def meant_for_her(text, sure, alone):
 
 
 ENOUGH = re.compile(r"\W*(astra\W+)?(bas|bas karo|band ho ja(o)?|bye|theek hai|theek hai bas|kuch nahi|rehne do|बस|बस करो|बंद हो जाओ|कुछ नहीं|रहने दो)\W*", re.IGNORECASE)
-LEARN_VOICE = re.compile(r"\b(meri|my) (aa?wa+[zj]|voice) (seekh|sikh|yaad|pehchan|learn|lock)|मेरी (आवाज़?|वॉइस) (सीख|याद|पहचान|लॉक)", re.IGNORECASE)
+LEARN_VOICE = re.compile(r"\b(meri|my) (aa?wa+[zj]|voice) (ko )?(seekh|sikh|yaad|pehchan|learn|lock)|\blearn my voice|\bvoice lock (laga|on|chalu)|मेरी (आवा[ज\u095b]\u093c?|वॉइस) (को )?(सीख|याद|पहचान|लॉक)", re.IGNORECASE)
 FORGET_VOICE = re.compile(r"\bvoice lock (hata|band|off|remove)|वॉइस लॉक (हटा|बंद)", re.IGNORECASE)
 READ_ALOUD = ("Astra, YouTube pe mere pasand ke gaane chalao.", "Aaj ka mausam kaisa hai aur kal baarish hogi kya?",
               "Mera naya tab kholo aur purana wala band kar do.", "Haan, theek hai, ye kaam abhi kar do yaar.",

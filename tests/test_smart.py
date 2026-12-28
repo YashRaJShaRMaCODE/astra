@@ -136,3 +136,26 @@ def test_she_learns_from_the_user_but_never_from_a_web_page(monkeypatch, tmp_pat
     b.think("arre camera band bola tha")
     b.think("ok")
     assert "burn after an app name means band" in seen[-1] and len(b.lessons.facts) == 1
+
+
+@pytest.mark.parametrize("text", ["Astra, meri awaaz seekho", "meri aawaz ko yaad rakho", "मेरी आवाज़ सीखो", "मेरी आवाज सीखो", "मेरी आवा\u095b सीखो", "Learn my voice"])
+def test_voice_lock_setup_phrases(text):
+    assert main.LEARN_VOICE.search(text) and not main.LEARN_VOICE.search("meri pasand ka gaana chalao")
+
+
+@pytest.mark.parametrize("good", [True, False])
+def test_learning_a_voice(monkeypatch, lock, good):
+    said = []
+    monkeypatch.setattr(main, "orb", type("O", (), {"set_state": lambda *a, **k: None, "level": None})(), raising=False)
+    monkeypatch.setattr(main, "say", lambda t, *a: said.append(t))
+    monkeypatch.setattr(voiceid, "MODEL", Path(__file__))
+    voices = iter([clip(1, 0.1 * n, 0) if good else clip(*np.eye(3)[n % 3]) for n in range(5)])
+
+    class Ears:
+        def listen(self, **_):
+            self.said = next(voices)
+            return "kuch"
+    ears = Ears()
+    ears.lock = lock
+    main.learn_voice(ears)
+    assert lock.on == good and ("Ho gaya" in said[-1]) == good

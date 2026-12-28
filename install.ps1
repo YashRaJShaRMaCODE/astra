@@ -59,13 +59,12 @@ Check "Some packages did not install. Check your internet and free disk space."
 
 # 4. Offline ears and voice
 Step 4 "Ears and voice"
-New-Item -ItemType Directory -Force "models\piper","models\kokoro" | Out-Null
-foreach ($f in @("kokoro-v1.0.onnx", 325), @("voices-v1.0.bin", 28)) {
-  $file = $f[0]
-  if (-not (Test-Path "models\kokoro\$file")) {
-    Write-Host "        Downloading natural voice ($($f[1]) MB)..."
-    Fetch "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.1/$file" "models\kokoro\$file"
-  }
+New-Item -ItemType Directory -Force "models\piper" | Out-Null
+if (-not (Test-Path "models\speaker.onnx")) {
+  Write-Host "        Downloading voice-lock model (27 MB)..."
+  Fetch "https://huggingface.co/Wespeaker/wespeaker-voxceleb-resnet34-LM/resolve/main/voxceleb_resnet34_LM.onnx" "$env:TEMP\speaker.onnx"
+  if ((Get-FileHash "$env:TEMP\speaker.onnx" -Algorithm SHA256).Hash -ne "7BB2F06E9DF17CDF1EF14EE8A15AB08ED28E8D0EF5054EE135741560DF2EC068") { throw "The voice-lock download is damaged. Run the installer again." }
+  Move-Item "$env:TEMP\speaker.onnx" "models\speaker.onnx" -Force
 }
 if (-not (Test-Path "models\vosk-model-small-en-in-0.4")) {
   Write-Host "        Downloading wake-word model (36 MB)..."
