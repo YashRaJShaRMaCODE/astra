@@ -15,7 +15,7 @@
 - amazon flipkart shopping order kharidna :: open_url("amazon.in/s?k=<item>") or ("flipkart.com/search?q=<item>"); never buy, only open.
 - maps rasta route directions kitni door :: open_url("google.com/maps/dir/?api=1&destination=<place>").
 - translate anuvad :: translate yourself and say it; for long text open_url("translate.google.com/?sl=auto&tl=<lang>&text=<text>").
-- new tab naya tab :: press_keys("ctrl+t"). close tab band :: press_keys("ctrl+w"). reopen closed tab :: press_keys("ctrl+shift+t").
+- new tab naya tab :: press_keys("ctrl+t"). close tab band :: tab("close", "front"), or tab("close", "<site>"). go to tab switch :: tab("focus", "<site>"). reopen closed tab :: press_keys("ctrl+shift+t").
 - incognito private window :: run_command('Start-Process chrome -ArgumentList "--incognito"').
 - refresh reload page :: press_keys("f5"). back peeche :: press_keys("alt+left"). bookmark :: press_keys("ctrl+d").
 - download history :: press_keys("ctrl+j"). browser history :: press_keys("ctrl+h").

@@ -12,6 +12,7 @@ import numpy as np
 import webrtcvad
 
 import keys
+from voiceid import VoiceLock
 
 RATE, BLOCK = 16000, 4000  # 0.25 s blocks
 STALL = 4  # seconds without a block: the mic is gone
@@ -52,6 +53,7 @@ class Ears:
         self.paused = False
         self.barge = 0
         self.vad = webrtcvad.Vad(2)
+        self.lock = VoiceLock()
 
     def open_mic(self):
         """Start (or restart) the microphone; raises MicError if there is none."""
@@ -88,7 +90,7 @@ class Ears:
 
     def wait_for_wake(self, stop=lambda: False):
         self.flush()  # drop audio + half-heard words from the last conversation
-        self.recent, self.sure = [], False  # audio of the current utterance, so "Astra, calculator kholo" in one breath works
+        self.recent, self.sure, self.alone = [], False, False  # audio of the current utterance, so "Astra, calculator kholo" in one breath works
         last = time.time()
         while not stop():
             try:
@@ -111,8 +113,11 @@ class Ears:
             if any(r["word"] in names for r in res) and not opener:
                 print("wake rejected:", [(r["word"], round(r["conf"], 2)) for r in res], flush=True)
             if opener:  # name must open the sentence; chatter mentioning it is ignored
-                print("wake:", [(r["word"], round(r["conf"], 2)) for r in res], flush=True)
+                long = hit[0].get("end", 0.5) - hit[0].get("start", 0)
+                print("wake:", [(r["word"], round(r["conf"], 2)) for r in res], f"{long:.1f}s", flush=True)
                 self.sure = hit[0]["conf"] >= 0.9
+                # Only her name was said, at a normal pace (a whole sentence can also be squeezed into "astra"): answer at once
+                self.alone = self.sure and long <= 1.0 and all(r["word"] != "[unk]" for r in res)
                 return True
             self.recent = self.recent[-4:]  # sentence over: keep 1 s pre-roll, older chatter never leaks in
         return False
@@ -135,8 +140,7 @@ class Ears:
             chunk = np.frombuffer(raw, dtype=np.int16)
             frames.append(chunk)
             on_level(min(1.0, float(np.sqrt(np.mean(chunk.astype(np.float32) ** 2))) / 3000))
-            voiced = sum(self.vad.is_speech(raw[i:i + 960], RATE) for i in range(0, len(raw) - 959, 960))  # 30 ms frames
-            if voiced >= 3:  # >=90 ms of real speech in this 250 ms block
+            if self._speech(raw):
                 spoke, quiet = True, 0.0
             else:
                 quiet += BLOCK / RATE
@@ -146,18 +150,28 @@ class Ears:
             if frames and not any(f.any() for f in frames):  # a working mic always has a little noise
                 raise MicError("only silence")
             return ""
+        speech = [f for f in frames if self._speech(f.tobytes())]
+        self.said = np.concatenate(speech or frames).astype(np.float32) / 32768
+        if not self.lock.is_owner(self.said):  # someone else, or a song
+            print("not the owner's voice, ignored", flush=True)
+            return ""
         on_end()
         return self.transcribe(np.concatenate(frames).astype(np.float32) / 32768)
 
+    def _speech(self, raw):
+        """At least 90 ms of real speech in this 250 ms block (checked in 30 ms frames)."""
+        return sum(self.vad.is_speech(raw[i:i + 960], RATE) for i in range(0, len(raw) - 959, 960)) >= 3
+
     def transcribe(self, audio):
         """Best available first: Groq Whisper (fastest, Roman Hinglish) -> Deepgram -> local Whisper. Cloud steps need keys + internet."""
-        if not keys.spend("stt", self.cfg.get("stt_daily_limit", 600)):
+        cloud = [fn for fn, key in ((self._groq, "GROQ_API_KEY"), (self._deepgram, "DEEPGRAM_API_KEY")) if keys.keys(key)]
+        if not cloud or not keys.spend("stt", self.cfg.get("stt_daily_limit", 600)):
             return self._local(audio)
-        for fn in (self._groq, self._deepgram):
+        for fn in cloud:
             try:
                 text = fn(audio)
-                if text:
-                    return text
+                self.whisper = None  # internet is back: free the ~1 GB local model
+                return text  # "" is an answer too: just noise. The heavy local model is only for when the cloud is unreachable
             except Exception as e:
                 print("stt fallback:", fn.__name__, e, flush=True)
         return self._local(audio)
@@ -185,7 +199,7 @@ class Ears:
         def ask(**extra):
             return keys.post("GROQ_API_KEY", "https://api.groq.com/openai/v1/audio/transcriptions", timeout=15,
                              files={"file": ("a.wav", self._wav(audio), "audio/wav")},
-                             data={"model": "whisper-large-v3-turbo", "prompt": "Astra, haan yaar, gaana chalao.",
+                             data={"model": "whisper-large-v3-turbo", "prompt": "Astra, haan yaar, gaana chalao. Camera band karo, tab kholo.",
                                    "response_format": "verbose_json", **extra})
         r = ask()
         if r.json().get("language", "english").lower() not in self.cfg.get("languages", ["english", "hindi"]):
@@ -208,18 +222,20 @@ class Ears:
         return _real(" ".join(s.text for s in segments).strip())
 
 
-HINTS = ("astra haan yaar gaana chalao", "haan yaar chrome kholo aur youtube pe gaana chalao")
+HINTS = ("astra haan yaar gaana chalao camera band karo tab kholo", "astra haan yaar gaana chalao", "camera band karo tab kholo", "haan yaar chrome kholo aur youtube pe gaana chalao")
 
 
 def _real(text):
     """Whisper repeats its hint prompt when it hears only silence or noise; drop that."""
     plain = " ".join(re.findall(r"[a-z]+", text.lower()))
+    if re.search(r"[\u0900-\u097F]", text):  # Hindi script is real speech, not an empty result
+        return text
     return "" if not plain or plain in HINTS or plain in ("thank you", "thanks for watching") else text
 
 
 class Mouth:
-    def __init__(self, voice, rate="+0%", pitch="+0Hz", offline_voice=None):
-        self.voice, self.rate, self.pitch = voice, rate, pitch
+    def __init__(self, voice, rate="+0%", pitch="+0Hz", offline_voice=None, on_device=False):
+        self.voice, self.rate, self.pitch, self.on_device = voice, rate, pitch, on_device
         self.offline_voice, self.piper, self.kokoro = offline_voice, None, None
 
     def voice_for(self, text):
@@ -232,8 +248,9 @@ class Mouth:
         return "hi-IN-SwaraNeural" if hindi > len(letters) * 0.3 else self.voice
 
     def synth(self, text):
-        """Return (audio bytes, mime): Kokoro on-device first, then edge-tts, then Piper; (None, None) if all fail."""
-        if self.voice_for(text) != "en-US-EmmaMultilingualNeural":  # Kokoro speaks Hindi + Hinglish, not other scripts
+        """Return (audio bytes, mime): edge-tts (online, no RAM), then Piper; (None, None) if all fail.
+        "local_voice": true in config.json puts on-device Kokoro first; it takes over 1 GB of RAM."""
+        if self.on_device and self.voice_for(text) != "en-US-EmmaMultilingualNeural":  # Kokoro speaks Hindi + Hinglish, not other scripts
             wav = self.local(text)
             if wav:
                 return wav, "audio/wav"

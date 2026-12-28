@@ -50,5 +50,6 @@
     "asthra",
     "astraa"
   ],
-  "wake_confidence": 0.6
+  "wake_confidence": 0.6,
+  "local_voice": false
 }

@@ -13,10 +13,14 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import miniaudio
+
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")  # before numpy: otherwise it reserves ~440 MB for threads she never uses
 import numpy as np
 import sounddevice as sd
 
+import sound
 import tools
+import voiceid
 from brain import Brain
 from doctor import PROBLEMS, mic_blocked
 from keys import load_user_keys
@@ -181,7 +185,49 @@ WAKE = re.compile(r"\b(jaag|jag ja|wake|uth)|जाग|उठ", re.IGNORECASE)
 asleep = threading.Event()
 
 
-def converse(ears, brain, trusted=False):
+def mentioned(text):
+    """Her name anywhere in it. Enough only together with a clear "Astra" from the wake model."""
+    names = {w.split()[-1] for w in cfg["wake_words"]} | set(cfg.get("wake_variants", []))
+    return any(difflib.SequenceMatcher(None, w, n).ratio() > 0.7 for w in re.findall(r"[a-zऀ-ॿ]+", text.lower()) for n in names)
+
+
+def meant_for_her(text, sure, alone):
+    """The user also talks to other people and other AIs: the words themselves must show they called her."""
+    return called(text) or (sure and mentioned(text)) or (alone and len(text.split()) <= 8)
+
+
+ENOUGH = re.compile(r"\W*(astra\W+)?(bas|bas karo|band ho ja(o)?|bye|theek hai|theek hai bas|kuch nahi|rehne do|बस|बस करो|बंद हो जाओ|कुछ नहीं|रहने दो)\W*", re.IGNORECASE)
+LEARN_VOICE = re.compile(r"\b(meri|my) (aa?wa+[zj]|voice) (seekh|sikh|yaad|pehchan|learn|lock)|मेरी (आवाज़?|वॉइस) (सीख|याद|पहचान|लॉक)", re.IGNORECASE)
+FORGET_VOICE = re.compile(r"\bvoice lock (hata|band|off|remove)|वॉइस लॉक (हटा|बंद)", re.IGNORECASE)
+READ_ALOUD = ("Astra, YouTube pe mere pasand ke gaane chalao.", "Aaj ka mausam kaisa hai aur kal baarish hogi kya?",
+              "Mera naya tab kholo aur purana wala band kar do.", "Haan, theek hai, ye kaam abhi kar do yaar.",
+              "Astra, laptop ki battery kitni bachi hai, zara batao.")
+
+
+def learn_voice(ears):
+    """Voice lock setup: five sentences read aloud, then only this voice is answered."""
+    if not voiceid.MODEL.exists():
+        say("Voice lock ka model nahi mila. Installer dobara chalao.", ears, "error")
+        return
+    say("Theek hai. Shaant jagah pe paanch line padho, jo screen pe aayengi.", ears)
+    clips, old, ears.lock.owner = [], ears.lock.owner, None  # hear everything while learning
+    try:
+        for n, line in enumerate(READ_ALOUD, 1):
+            for _ in range(3):
+                orb.set_state("listening", f"{n}/{len(READ_ALOUD)} Padho:\n{line}")
+                if ears.listen(on_level=orb.level) and len(ears.said) > 1.2 * voiceid.RATE:
+                    clips.append(ears.said)
+                    break
+        if len(clips) == len(READ_ALOUD) and ears.lock.learn(clips):
+            old = ears.lock.owner
+            say("Ho gaya! Ab main sirf tumhari awaaz sunungi.", ears)
+        else:
+            say("Theek se nahi sun paayi. Shaant jagah pe phir try karte hain.", ears, "error")
+    finally:
+        ears.lock.owner = old
+
+
+def converse(ears, brain, trusted=False, sure=False, alone=False):
     first = True
     while True:
         orb.set_state("listening", "Sun rahi hoon…")
@@ -195,8 +241,20 @@ def converse(ears, brain, trusted=False):
             say("Haan, bolo?", ears)
             first, trusted = False, True
             continue
-        if first and not trusted and not called(heard):  # stage 2 only for shaky wakes; a clear "Astra" or hotkey is trusted
-            print("false wake:", heard, flush=True)
+        if first and not trusted:
+            if not meant_for_her(heard, sure, alone):
+                print("false wake:", heard, flush=True)
+                orb.hide()
+                return
+            orb.show()  # until now she stayed out of sight unless clearly called
+        if ENOUGH.fullmatch(heard):
+            return
+        if FORGET_VOICE.search(heard):
+            ears.lock.forget()
+            say("Voice lock hata diya. Ab main sabki sunungi.", ears)
+            return
+        if LEARN_VOICE.search(heard):
+            learn_voice(ears)
             return
         first = False
         print("heard:", heard, flush=True)
@@ -314,12 +372,13 @@ def run():
     tools.DEFAULT_PROFILE = cfg.get("chrome_profile", "Default")
     hotkey = cfg.get("hotkey", "ctrl+alt+n")
     threading.Thread(target=hotkey_loop, args=(hotkey,), daemon=True).start()
+    sound.unduck()  # she may have been switched off mid-chat
     orb.show()
     orb.set_state("loading", "Jaag rahi hoon…")
     try:
         memory = Memory(ROOT / cfg.get("kb_file", "data/kb.json"))
         threading.Thread(target=memory.snapshot, daemon=True).start()
-        ears, brain = Ears(cfg), Brain(cfg, memory)
+        ears, brain = Ears(cfg), Brain(cfg, memory, Memory(ROOT / "data" / "lessons.json", max_facts=40))
     except Exception as e:  # nothing works without these: leave the reason on screen
         traceback.print_exc()
         problem("no_model" if isinstance(e, FileNotFoundError) else "no_start")
@@ -334,7 +393,7 @@ def run():
             orb.hide()
             talking.clear()
             ears.wait_for_wake(stop=manual.is_set)
-            trusted = manual.is_set() or ears.sure
+            trusted = manual.is_set()
             if asleep.is_set() and not manual.is_set():  # sleeping: only "Astra jaag jao" (or the hotkey) wakes her
                 heard = ears.listen(keep=True)
                 if not WAKE.search(heard or ""):
@@ -347,11 +406,13 @@ def run():
             talking.set()
             orb.captions = not on_earphones()
             orb.set_state("listening", "Sun rahi hoon…")  # before show(), so the last chat never flashes up
-            orb.show()
-            winsound.Beep(1320, 90)  # "ting": I'm listening
+            sound.duck()
+            if trusted or ears.alone:
+                orb.show()
+                winsound.Beep(1320, 90)  # "ting": I'm listening
             if woke:
                 say("Main jaag gayi, bolo kya karna hai?", ears)
-            converse(ears, brain, trusted)
+            converse(ears, brain, trusted, ears.sure, ears.alone)
         except MicError as e:
             if str(e) == "only silence":
                 problem("mic_silent", ears)
@@ -361,6 +422,8 @@ def run():
         except Exception:  # keep the buddy alive no matter what
             traceback.print_exc()
             problem("error", ears)
+        finally:
+            sound.unduck()
         if orb.current not in HOLD:
             orb.set_state("idle")
         time.sleep(1.5)
@@ -370,7 +433,7 @@ HOLD = {"idle", "done", "asleep", "error", "no_mic", "no_internet", "no_key"}  #
 
 
 mouth = Mouth(cfg["voice"], cfg.get("voice_rate", "+0%"), cfg.get("voice_pitch", "+0Hz"),
-              str(ROOT / cfg["offline_voice"]))
+              str(ROOT / cfg["offline_voice"]), cfg.get("local_voice", False))
 
 if __name__ == "__main__":
     ctypes.windll.kernel32.CreateMutexW(None, False, "VoiceBuddySingleInstance")
