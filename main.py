@@ -2,10 +2,12 @@
 import ctypes
 import difflib
 import json
+import os
 import re
 import sys
 import threading
 import time
+import traceback
 import winsound
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -16,10 +18,11 @@ import sounddevice as sd
 
 import tools
 from brain import Brain
+from doctor import PROBLEMS, mic_blocked
 from keys import load_user_keys
 from memory import Memory
-from orb import Orb
-from voice import Ears, Mouth, is_yes
+from orb import Orb, page
+from voice import Ears, MicError, Mouth, is_yes
 
 ROOT = Path(__file__).parent
 
@@ -35,11 +38,11 @@ sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 print(time.strftime("%Y-%m-%d %H:%M"), "start", flush=True)
 cfg = json.loads((ROOT / "config.json").read_text(encoding="utf-8"))
 CONFIRM = tools.RISKY | set(cfg.get("confirm_tools", []))  # these always need a spoken "yes"; config can only add more
-manual = threading.Event()
+manual, talking = threading.Event(), threading.Event()  # hotkey or orb pressed; a conversation is running
 orb: Orb  # created in __main__ before any thread starts
 
 
-def play(audio, text="", ears=None):
+def play(audio, text="", ears=None, state="speaking"):
     """Decode MP3/WAV, play it, pulse the orb with loudness and reveal caption words in sync.
     Stops early (returns True) on the hotkey/orb click, or when the user talks over her on earphones."""
     snd = miniaudio.decode(audio, output_format=miniaudio.SampleFormat.SIGNED16, nchannels=1, sample_rate=24000)
@@ -58,7 +61,8 @@ def play(audio, text="", ears=None):
         n = min(len(words), int(len(words) * i / len(pcm)) + 1)
         if words and n != shown:
             shown = n
-            orb.set_state("speaking", " ".join(words[:n]))
+            if state == "speaking":
+                orb.set_state(state, *page(words, n))
         chunk = pcm[i:i + win].astype(np.float32)
         orb.level(min(1.0, float(np.sqrt(np.mean(chunk ** 2))) / 6000) if len(chunk) else 0)
         time.sleep(0.05)
@@ -67,32 +71,65 @@ def play(audio, text="", ears=None):
     return False
 
 
-def say(text, ears):
-    """Speak; returns True if the user cut her off (then their words are already buffered)."""
+def speak_offline(text, state="speaking", note=""):
+    """Windows' own voice; with no working speaker the words stay on screen long enough to read."""
+    orb.set_state(state, note or text, force=True)
+    try:
+        Mouth.offline_say(text)
+    except Exception as e:
+        print("no voice:", e, flush=True)
+        time.sleep(min(8, 1.5 + len(text) * 0.06))
+
+
+def say(text, ears, state="speaking", note=""):
+    """Speak; returns True if the user cut her off (then their words are already buffered).
+    A question or a problem keeps its own orb state and shows note (or text) in full the whole time."""
     if not text:
         return False
-    orb.set_state("speaking", "…")
+    orb.set_state(state, note or ("…" if state == "speaking" else text))
     ears.paused = True  # don't let Astra hear herself
     # Speak sentence by sentence: the next one is synthesized while the current one plays.
     parts = [p for p in re.split(r"(?<=[.!?।])\s+", text) if p.strip()] or [text]
     cut = False
-    with ThreadPoolExecutor(1) as pool:
-        jobs = [pool.submit(mouth.synth, p) for p in parts]
-        for part, job in zip(parts, jobs):
-            try:
-                audio, _ = job.result()
-                cut = play(audio, part, ears) if audio else (orb.set_state("speaking", part), Mouth.offline_say(part), False)[2]
-            except Exception:
-                Mouth.offline_say(part)
-            if cut:
-                for j in jobs:
-                    j.cancel()
-                break
-    if not cut:
-        time.sleep(0.6)  # let speaker echo die out
-        ears.flush()
-    ears.paused = False
+    try:
+        with ThreadPoolExecutor(1) as pool:
+            jobs = [pool.submit(mouth.synth, p) for p in parts]
+            for part, job in zip(parts, jobs):
+                shown = note or (text if state != "speaking" else "")
+                try:
+                    audio, _ = job.result()
+                    if audio:
+                        cut = play(audio, part, ears, state)
+                    else:
+                        speak_offline(part, state, shown)
+                except Exception as e:
+                    print("voice fallback:", e, flush=True)
+                    speak_offline(part, state, shown)
+                if cut:
+                    for j in jobs:
+                        j.cancel()
+                    break
+        if not cut:
+            time.sleep(0.6)  # let speaker echo die out
+            ears.flush()
+    finally:
+        ears.paused = False  # whatever happened, she must hear again
     return cut
+
+
+SIGNS = {"mic_blocked": "no_mic", "mic_silent": "no_mic", "bad_key": "no_key"}
+
+
+def problem(kind, ears=None):
+    """Say and show what went wrong and what to do next (PROBLEMS); the words stay up for a moment to read."""
+    state = SIGNS.get(kind, kind if kind in ("no_mic", "no_internet", "no_key") else "error")
+    print("problem:", kind, flush=True)
+    orb.show()
+    if ears:
+        say(PROBLEMS[kind], ears, state)
+    else:
+        orb.set_state(state, PROBLEMS[kind])
+    time.sleep(4)
 
 
 EARPHONES = ("headphone", "headset", "earphone", "airdopes", "buds", "airpods", "hands-free", "earbud")
@@ -111,7 +148,17 @@ def on_earphones():
 
 
 def notify(ears):
-    return lambda msg: say(msg, ears)
+    def tell(msg):  # a reminder can come while the orb is hidden: show it, then tidy up
+        if talking.is_set():
+            say(msg, ears)
+            return
+        orb.show()
+        orb.captions = True  # a reminder is worth reading too
+        say(msg, ears)
+        time.sleep(5)
+        if not talking.is_set():
+            orb.hide()
+    return tell
 
 
 GREETINGS = {"wake", "up", "utho", "uth", "jaago", "वेक", "अप", "उठो", "hey", "hi", "he", "k", "ok", "okay", "hello", "o", "के", "हे", "है", "ओके", "हाय", "ए"}
@@ -138,11 +185,13 @@ def converse(ears, brain, trusted=False):
     first = True
     while True:
         orb.set_state("listening", "Sun rahi hoon…")
-        heard = ears.listen(on_level=orb.level, keep=first)
+        heard = ears.listen(on_level=orb.level, keep=first, on_end=lambda: orb.set_state("thinking", "Samajh rahi hoon…"))
         if not heard:
+            if trusted:
+                orb.set_state("idle", "Kuch sunai nahi diya. Phir se bulao.")
             return
         word = heard.strip(" .,!?").lower()
-        if " " not in word and difflib.SequenceMatcher(None, word, cfg["name"].lower()).ratio() > 0.4:  # just "Astra." -> ask
+        if " " not in word and difflib.SequenceMatcher(None, word, cfg["name"].lower()).ratio() > (0.4 if first else 0.7):  # just "Astra." -> ask
             say("Haan, bolo?", ears)
             first, trusted = False, True
             continue
@@ -154,36 +203,64 @@ def converse(ears, brain, trusted=False):
         if SLEEP.search(heard) and len(heard.split()) <= 6:
             say("Theek hai, so rahi hoon. Jagana ho to bolna, Astra jaag jao.", ears)
             asleep.set()
+            orb.set_state("asleep", 'So rahi hoon. "Astra jaag jao" bolo.')
             return
         orb.set_state("thinking", f"“{heard}”")
         reply = brain.think(heard)
         print("reply:", reply, flush=True)
+        if "problem" in reply:
+            problem(reply["problem"], ears)
+            return
         cut = say(reply["say"], ears)
-        results = []
+        results, wrong = [], ""
         for action in reply["actions"]:
-            if action.get("tool") in CONFIRM:
-                say(f"Pakka {action['tool'].replace('_', ' ')} karu? Haan ya na?", ears)
-                orb.set_state("listening")
-                if not is_yes(ears.listen()):
-                    say("Theek hai, nahi kiya.", ears)
-                    continue
-            orb.set_state("working", action.get("tool", "").replace("_", " ") + "…")
+            tool = tools.tool_name(action)
+            if tool in CONFIRM and not confirmed(action, ears):
+                continue
+            orb.set_state("working", tool.replace("_", " ").capitalize() + "…")
             results.append(tools.execute(action, notify=notify(ears), notes_file=cfg["notes_file"]))
-            orb.set_state("working", "✓ " + results[-1][:80])
+            if tool not in ANSWER_TOOLS and (bad := tools.trouble(tool, results[-1])):
+                wrong = bad
+                orb.set_state("error", bad)
+            else:
+                orb.set_state("done", results[-1].split(" (now in front")[0] if tool not in ANSWER_TOOLS else "")
         if results:
             print("results:", results, flush=True)
             if any(a.get("tool") in ANSWER_TOOLS for a in reply["actions"]):  # turn raw data into a spoken answer
                 orb.set_state("thinking", "…")
-                say(brain.think("[tool results] " + "; ".join(results) + " -> answer me now, no actions.")["say"], ears)
+                answer = brain.think("[tool results] " + "; ".join(results) + " -> answer me now, no actions.")
+                if "problem" in answer:
+                    problem(answer["problem"], ears)
+                    return
+                say(answer["say"], ears)
             else:
                 brain.tell("; ".join(results))
+        if wrong:  # she already said "kar rahi hoon": own up when it did not work
+            say(wrong, ears, "error")
         first, trusted = cut, trusted or cut  # cut off mid-sentence: listen again, keeping what they already said
         if not (reply.get("expect_reply") or cut):
             return
 
 
+def confirmed(action, ears):
+    """Ask before a risky action. The question and its exact details stay on the orb until the answer; only a clear yes counts."""
+    ask, exact = tools.question(action)
+    note = f"{ask}\n{exact}\nBolo: haan / na".replace("\n\n", "\n")
+    say(f"{ask} Haan ya na?", ears, "confirm", note)
+    orb.set_state("confirm", note)
+    heard = ears.listen()
+    print("answer:", heard, flush=True)
+    if is_yes(heard):
+        return True
+    say("Theek hai, nahi kiya." if heard else "Jawab nahi suna, isliye nahi kiya.", ears)
+    return False
+
+
 ANSWER_TOOLS = {"run_command", "lookup", "weather", "system_status", "calc", "web_answer", "news", "read_screen", "clipboard", "look"}
 MODS = {"alt": 1, "ctrl": 2, "shift": 4, "win": 8}
+
+
+no_hotkey = threading.Event()
 
 
 def hotkey_loop(combo):
@@ -193,6 +270,7 @@ def hotkey_loop(combo):
     vk = 0x20 if key == "space" else ord(key.upper())
     if not ctypes.windll.user32.RegisterHotKey(None, 1, sum(MODS[m] for m in mods) | 0x4000, vk):
         print("hotkey already taken:", combo, flush=True)
+        no_hotkey.set()
         return
     msg = wintypes.MSG()
     while ctypes.windll.user32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
@@ -200,42 +278,95 @@ def hotkey_loop(combo):
             manual.set()
 
 
+def need_mic(ears):
+    """Return once a microphone works. Says what is wrong once, and again whenever you press the hotkey."""
+    told = False
+    while True:
+        try:
+            ears.open_mic()
+            if told:
+                orb.show()
+                orb.set_state("done", "Mic mil gaya. Bolo!", force=True)
+                time.sleep(2)
+            return
+        except MicError as e:
+            if not told or manual.is_set():
+                manual.clear()
+                print("mic:", e, flush=True)
+                problem("mic_blocked" if mic_blocked() else "no_mic", ears)
+                orb.hide()
+                told = True
+        manual.wait(3)
+
+
+def ready_text(hotkey):
+    """First thing on screen: how to call her, and which hotkeys another app has taken."""
+    keys = hotkey.title()
+    text = f'Main ready hoon. "{cfg["name"]}" bolo' + ("." if no_hotkey.is_set() else f" ya {keys} dabao.")
+    if no_hotkey.is_set():
+        text += f"\n{keys} koi aur app use kar raha hai."
+    if os.environ.get("ASTRA_NO_SWITCH_KEY"):
+        text += "\nCtrl+Alt+A bhi busy hai: band karne ke liye orb pe right-click karo."
+    return text
+
+
 def run():
     tools.DEFAULT_PROFILE = cfg.get("chrome_profile", "Default")
     hotkey = cfg.get("hotkey", "ctrl+alt+n")
     threading.Thread(target=hotkey_loop, args=(hotkey,), daemon=True).start()
     orb.show()
-    orb.set_state("loading", "Waking up...")
-    memory = Memory(ROOT / cfg.get("kb_file", "data/kb.json"))
-    threading.Thread(target=memory.snapshot, daemon=True).start()
-    ears, brain = Ears(cfg), Brain(cfg, memory)
-    orb.set_state("idle", f'Say "{cfg["name"]}" or {hotkey}')
-    time.sleep(2.5)
+    orb.set_state("loading", "Jaag rahi hoon…")
+    try:
+        memory = Memory(ROOT / cfg.get("kb_file", "data/kb.json"))
+        threading.Thread(target=memory.snapshot, daemon=True).start()
+        ears, brain = Ears(cfg), Brain(cfg, memory)
+    except Exception as e:  # nothing works without these: leave the reason on screen
+        traceback.print_exc()
+        problem("no_model" if isinstance(e, FileNotFoundError) else "no_start")
+        return
+    need_mic(ears)
+    orb.show()
+    text = ready_text(hotkey)
+    orb.set_state("idle", text, force=True)
+    time.sleep(2.5 + 2 * text.count("\n"))
     while True:
-        orb.hide()
-        ears.wait_for_wake(stop=manual.is_set)
-        trusted = manual.is_set() or ears.sure
-        if asleep.is_set() and not manual.is_set():  # sleeping: only "Astra jaag jao" (or the hotkey) wakes her
-            heard = ears.listen(keep=True)
-            if not WAKE.search(heard or ""):
-                print("asleep, ignored:", heard, flush=True)
-                continue
-            trusted = True
-        woke = asleep.is_set()
-        asleep.clear()
-        manual.clear()
-        orb.captions = not on_earphones()
-        orb.show()
-        winsound.Beep(1320, 90)  # "ting": I'm listening
         try:
+            orb.hide()
+            talking.clear()
+            ears.wait_for_wake(stop=manual.is_set)
+            trusted = manual.is_set() or ears.sure
+            if asleep.is_set() and not manual.is_set():  # sleeping: only "Astra jaag jao" (or the hotkey) wakes her
+                heard = ears.listen(keep=True)
+                if not WAKE.search(heard or ""):
+                    print("asleep, ignored:", heard, flush=True)
+                    continue
+                trusted = True
+            woke = asleep.is_set()
+            asleep.clear()
+            manual.clear()
+            talking.set()
+            orb.captions = not on_earphones()
+            orb.set_state("listening", "Sun rahi hoon…")  # before show(), so the last chat never flashes up
+            orb.show()
+            winsound.Beep(1320, 90)  # "ting": I'm listening
             if woke:
                 say("Main jaag gayi, bolo kya karna hai?", ears)
             converse(ears, brain, trusted)
-        except Exception as e:  # keep the buddy alive no matter what
-            orb.set_state("error", str(e)[:120])
-            time.sleep(3)
-        orb.set_state("idle")
-        time.sleep(1.2)
+        except MicError as e:
+            if str(e) == "only silence":
+                problem("mic_silent", ears)
+            else:
+                print("mic lost:", e, flush=True)
+                need_mic(ears)
+        except Exception:  # keep the buddy alive no matter what
+            traceback.print_exc()
+            problem("error", ears)
+        if orb.current not in HOLD:
+            orb.set_state("idle")
+        time.sleep(1.5)
+
+
+HOLD = {"idle", "done", "asleep", "error", "no_mic", "no_internet", "no_key"}  # last word of a chat: leave it readable
 
 
 mouth = Mouth(cfg["voice"], cfg.get("voice_rate", "+0%"), cfg.get("voice_pitch", "+0Hz"),
@@ -245,7 +376,7 @@ if __name__ == "__main__":
     ctypes.windll.kernel32.CreateMutexW(None, False, "VoiceBuddySingleInstance")
     if ctypes.windll.kernel32.GetLastError() == 183:  # ERROR_ALREADY_EXISTS: already running
         sys.exit(0)
-    sw, sh = ctypes.windll.user32.GetSystemMetrics(0), ctypes.windll.user32.GetSystemMetrics(1)
-    orb = Orb(sw - 288, sh - 158, on_click=manual.set, on_quit=lambda: orb.quit())
+    orb = Orb(on_click=manual.set, on_quit=lambda: orb.quit())
     threading.Thread(target=run, daemon=True).start()
     orb.run()
+    os._exit(0)  # turned off from the menu: leave at once, or audio threads can crash on the way out and look like an error

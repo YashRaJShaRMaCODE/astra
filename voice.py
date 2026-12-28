@@ -14,23 +14,30 @@ import webrtcvad
 import keys
 
 RATE, BLOCK = 16000, 4000  # 0.25 s blocks
+STALL = 4  # seconds without a block: the mic is gone
 
 YES = ("yes", "yeah", "yep", "sure", "ok", "okay", "haan", "ha", "han", "kar do", "go ahead", "allow", "theek")
 
 
 NO = ("no", "nahi", "nahin", "mat", "don't", "dont", "cancel", "ruko", "nope")
+NO_HINDI = ("नहीं", "नही", "मत", "रुको", "कैंसल")  # "ok, मत करो" is a no
 
 
 def is_yes(text):
     t = " " + " ".join(re.findall(r"[a-z']+", text.lower())) + " "
-    return any(f" {w} " in t for w in YES) and not any(f" {n} " in t for n in NO)
+    return any(f" {w} " in t for w in YES) and not any(f" {n} " in t for n in NO) and not any(n in text for n in NO_HINDI)
+
+
+class MicError(Exception):
+    """No usable microphone: missing, unplugged, blocked or sending pure silence."""
 
 
 class Ears:
     def __init__(self, cfg):
-        import sounddevice as sd
         from vosk import KaldiRecognizer, Model, SetLogLevel
 
+        if not Path(cfg["vosk_model"]).exists():
+            raise FileNotFoundError(cfg["vosk_model"])
         SetLogLevel(-1)
         self.cfg = cfg
         self.wake_words = [w.lower() for w in cfg["wake_words"]]
@@ -41,12 +48,25 @@ class Ears:
         self.min_conf = cfg.get("wake_confidence", 0.6)
         self.whisper = None  # loaded only if cloud STT fails (saves ~300 MB RAM)
         self.q = queue.Queue()
-        self.stream = sd.RawInputStream(samplerate=RATE, blocksize=BLOCK, dtype="int16", channels=1,
-                                        callback=lambda d, *_: self.q.put(bytes(d)))
-        self.stream.start()
+        self.stream, self.tried = None, False  # open_mic() starts it
         self.paused = False
         self.barge = 0
         self.vad = webrtcvad.Vad(2)
+
+    def open_mic(self):
+        """Start (or restart) the microphone; raises MicError if there is none."""
+        import sounddevice as sd
+        try:
+            if self.tried:  # PortAudio lists devices only once: start afresh (closes the old stream) to see a new mic
+                sd._terminate()
+                sd._initialize()
+            self.tried = True
+            self.stream = sd.RawInputStream(samplerate=RATE, blocksize=BLOCK, dtype="int16", channels=1,
+                                            callback=lambda d, *_: self.q.put(bytes(d)))
+            self.stream.start()
+        except Exception as e:
+            self.stream = None
+            raise MicError(str(e)) from e
 
     def talking_over(self):
         """Non-blocking barge-in check while Astra speaks: True once the user has talked for ~0.5 s."""
@@ -69,11 +89,15 @@ class Ears:
     def wait_for_wake(self, stop=lambda: False):
         self.flush()  # drop audio + half-heard words from the last conversation
         self.recent, self.sure = [], False  # audio of the current utterance, so "Astra, calculator kholo" in one breath works
+        last = time.time()
         while not stop():
             try:
                 data = self.q.get(timeout=0.3)
             except queue.Empty:
+                if self.stream and time.time() - last > STALL:
+                    raise MicError("no sound blocks") from None
                 continue
+            last = time.time()
             if self.paused:
                 continue
             self.recent = (self.recent + [data])[-28:]
@@ -93,9 +117,10 @@ class Ears:
             self.recent = self.recent[-4:]  # sentence over: keep 1 s pre-roll, older chatter never leaks in
         return False
 
-    def listen(self, on_level=lambda lvl: None, keep=False):
+    def listen(self, on_level=lambda lvl: None, keep=False, on_end=lambda: None):
         """Record until the user stops talking (WebRTC VAD endpointing), then transcribe.
-        keep=True keeps audio already buffered (user often starts talking right after "Astra")."""
+        keep=True keeps audio already buffered (user often starts talking right after "Astra").
+        on_end runs when recording stops, before the slower speech-to-text."""
         if not keep:
             self._drain()
         frames = [np.frombuffer(b, dtype=np.int16) for b in getattr(self, "recent", [])] if keep else []
@@ -103,7 +128,10 @@ class Ears:
         quiet, spoke, start = 0.0, bool(frames), time.time()
         silence, limit = self.cfg["silence_seconds"], self.cfg["max_listen_seconds"]
         while time.time() - start < limit:
-            raw = self.q.get()
+            try:
+                raw = self.q.get(timeout=STALL)
+            except queue.Empty:
+                raise MicError("no sound blocks") from None
             chunk = np.frombuffer(raw, dtype=np.int16)
             frames.append(chunk)
             on_level(min(1.0, float(np.sqrt(np.mean(chunk.astype(np.float32) ** 2))) / 3000))
@@ -115,7 +143,10 @@ class Ears:
             if (spoke and quiet >= silence) or (not spoke and time.time() - start > 6):
                 break
         if not spoke:
+            if frames and not any(f.any() for f in frames):  # a working mic always has a little noise
+                raise MicError("only silence")
             return ""
+        on_end()
         return self.transcribe(np.concatenate(frames).astype(np.float32) / 32768)
 
     def transcribe(self, audio):

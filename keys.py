@@ -52,7 +52,7 @@ def post(prefix, url, auth="Bearer", **kw):
         try:
             r = requests.post(url, headers={"Authorization": f"{auth} {key}", **extra}, **kw)
             if r.status_code in (401, 403, 429):
-                err = requests.HTTPError(f"{r.status_code} on {prefix}")
+                err = requests.HTTPError(f"{r.status_code} on {prefix}", response=r)
                 continue
             r.raise_for_status()
             return r

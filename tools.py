@@ -478,9 +478,51 @@ click(text, double) - clicks a visible button/link/icon by its text or a short d
 open_url/youtube take background=true when the user says "background me" / "peeche chalne do": it runs minimised. Default: open in front so they can see it."""
 
 
+def tool_name(action):
+    """The tool an action will run; the model sometimes writes "news(topic)"."""
+    return str(action.get("tool", "")).split("(")[0].strip()
+
+
+ASK = {"shutdown": "Pakka laptop band karu? Khula kaam save kar lo.", "restart_pc": "Pakka laptop restart karu? Khula kaam save kar lo.",
+       "lock_pc": "Pakka laptop lock karu?"}
+
+
+def details(text, limit=380):
+    """Exact text for the screen on one line; says so when it is too long to show whole."""
+    text = " ".join(str(text).split())
+    return text if len(text) <= limit else f"{text[:limit]}… (+{len(text) - limit} aur akshar)"
+
+
+def question(action):
+    """What to ask before a risky action: (spoken question, exact details to show on screen)."""
+    tool, args = tool_name(action), action.get("args") or {}
+    if tool == "whatsapp":
+        return f"Pakka {args.get('name', '')} ko ye WhatsApp bheju?", details(args.get("message", ""))
+    if tool == "close_app":
+        return f"Pakka {args.get('name', '')} band karu? Jo save nahi hai, wo chala jayega.", ""
+    if tool == "run_command":
+        return "Pakka ye command chalau? Screen pe dekh lo.", details(args.get("command", ""))
+    return ASK.get(tool, f"Pakka {tool.replace('_', ' ')} karu?"), details(", ".join(f"{k}: {v}" for k, v in args.items()))
+
+
+FAILED = re.compile(r"\bfailed: |^(Unknown tool|I can't open|I won't run)|(nahi mil[ai]|nahi dikha|khula hi nahi tha)\b")
+
+
+def trouble(tool, result):
+    """Plain words for a result that did not work, else ""."""
+    result = result.split(" (now in front")[0]
+    if not FAILED.search(result):
+        return ""
+    if result.startswith("Unknown tool"):
+        return "Ye kaam mujhe abhi nahi aata."
+    if " failed: " in result:  # raw error text belongs in the log
+        return f"{tool.replace('_', ' ').capitalize()} nahi ho paya. Ek baar phir bolo."
+    return result
+
+
 def execute(action, **extra):
     """Run one {"tool":..., "args":{...}} action. Returns a short result string."""
-    action["tool"] = str(action.get("tool", "")).split("(")[0].strip()  # model sometimes writes "news(topic)"
+    action["tool"] = tool_name(action)
     fn = TOOLS.get(action["tool"])
     if not fn:
         return f"Unknown tool {action.get('tool')}"

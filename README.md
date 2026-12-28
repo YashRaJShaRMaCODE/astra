@@ -12,19 +12,36 @@ Open PowerShell and run:
 irm https://raw.githubusercontent.com/YashRaJShaRMaCODE/astra/main/install.ps1 | iex
 ```
 
-The installer sets up Python, downloads the offline wake-word model and voice, asks for your Aether API key (make one at [aether-yrs.vercel.app/keys](https://aether-yrs.vercel.app/keys)), adds Astra to the Start menu and to Windows startup, and starts her.
+The installer sets up Python, downloads the offline wake-word model and voice, asks for your Aether API key (make one at [aether-yrs.vercel.app/keys](https://aether-yrs.vercel.app/keys)), adds Astra to the Start menu and to Windows startup, and starts her. Run it again to update: your memory and `config.json` stay.
 
 ## Use
 
-- Astra starts with Windows. **Ctrl+Alt+A** turns her off (low beep) or on (high beep). Off means no mic and no RAM used.
+- Astra starts with Windows. **Ctrl+Alt+A** turns her off (low beep) or on (high beep). Off means no mic and no RAM used. Opening Astra from the Start menu also turns her on.
+- Click the orb to talk again; right-click it to turn her off.
 - Say **"Astra"** (or "Hey Astra", or "Jarvis"), or press **Ctrl+Alt+N**. A small orb appears at the bottom of the screen while she listens and hides when she is done.
 - Talk while you work. If she needs a detail she asks and keeps listening.
-- Risky actions (shutdown, restart, sending WhatsApp messages) wait for a spoken "haan".
+- Risky actions (shutdown, restart, lock, closing an app, PowerShell, WhatsApp messages) wait for a spoken "haan". The orb shows exactly what will run or be sent while she waits; silence or anything unclear means no.
 - **"Astra so jao"** / "chup raho" puts her to sleep: she ignores everything until **"Astra jaag jao"** or the hotkey.
 - She knows which window is in front: "ise band karo" closes it, "X search karo" on YouTube searches right there.
-- Something not working? Run `.venv\Scripts\python doctor.py` in `%LOCALAPPDATA%\Astra` for a plain-words checklist.
+- Something not working? The orb says what is wrong and what to do. For a full checklist run `.venv\Scripts\python doctor.py` in `%LOCALAPPDATA%\Astra`.
 
-Ring colours: purple idle, teal listening, pink speaking, orange working, red error.
+What the orb shows (each state has its own shape, so you never need the colour):
+
+| Orb | Means |
+|---|---|
+| purple ball | ready |
+| ring of dots | waking up |
+| ball with sound waves | listening |
+| three dots | thinking |
+| voice bars | speaking |
+| ball with a travelling arc | working |
+| tick | done |
+| yellow question mark | waiting for your "haan" or "na" |
+| moon | asleep |
+| red triangle | something went wrong |
+| crossed-out mic, Wi-Fi or key | no microphone, no internet, no working AI key |
+
+With Windows' "Animation effects" switched off, the orb stays still. With earphones on, it hides captions you can already hear, but always shows questions and problems.
 
 ## How she works
 
@@ -57,7 +74,7 @@ With an Aether key every request counts against your Aether account, so usage sh
 
 ```powershell
 py -3.12 -m venv .venv; .venv\Scripts\pip install -r requirements.txt ruff
-.venv\Scripts\python -m pytest -q tests/test_core.py
+.venv\Scripts\python -m pytest -q tests
 .venv\Scripts\ruff check .
 ```
 

@@ -7,8 +7,9 @@ from pathlib import Path
 import requests
 
 import keys
+from doctor import PROBLEMS
 from memory import words
-from tools import TOOL_DOCS
+from tools import TOOL_DOCS, tool_name
 
 PLAYBOOK = [ln[2:].split(" :: ", 1) for ln in (Path(__file__).parent / "knowledge" / "playbook.md").read_text(encoding="utf-8").splitlines()
             if ln.startswith("- ") and " :: " in ln]
@@ -67,7 +68,10 @@ def parse_reply(text):
     if not isinstance(data, dict) or "say" not in data:
         return {"say": (text or "Sorry, I didn't get that.").strip()[:300], "actions": [], "expect_reply": False}
     data["say"] = re.sub(r"[^\w\s\u0900-\u097F.,!?'\"%:;₹°()-]", "", str(data["say"])).replace("\n", " ").strip()  # no emojis
-    data.setdefault("actions", [])
+    # Keep only well-formed actions, named as execute() will run them, so the "yes" check sees the same tool and arguments.
+    acts = data.get("actions")
+    data["actions"] = [{"tool": tool_name(a), "args": a["args"] if isinstance(a.get("args"), dict) else {}}
+                       for a in (acts if isinstance(acts, list) else []) if isinstance(a, dict)]
     data.setdefault("expect_reply", False)
     return data
 
@@ -92,17 +96,22 @@ class Brain:
 
     def _chat(self, messages):
         """Fastest first: Groq direct (~1 s), then the Aether key, then local Ollama."""
+        self.errors = []
+        if not (keys.keys("AETHER_API_KEY") or keys.keys("GROQ_API_KEY")):
+            keys.load_user_keys()  # a key added while she runs works from the next sentence
         if self.llm["provider"] == "groq" and keys.keys("GROQ_API_KEY") and keys.spend("llm", self.llm.get("daily_limit", 600)):
             for model in (self.llm["groq_model"], "openai/gpt-oss-20b"):
                 try:
                     return self._groq(messages, model)
                 except (requests.RequestException, KeyError) as e:
+                    self.errors.append(e)
                     print("llm fallback:", model, e, flush=True)  # rate-limited -> next model, then Aether
         if keys.keys("AETHER_API_KEY"):
             try:
                 return self._openai("AETHER_API_KEY", self.llm.get("aether_url", "https://aether-yrs.vercel.app") + "/v1/chat/completions",
                                     messages, self.llm.get("aether_model", "auto/best-fast"))
             except (requests.RequestException, KeyError, IndexError) as e:
+                self.errors.append(e)
                 print("llm fallback: aether", e, flush=True)
         return self._ollama(messages)
 
@@ -123,6 +132,15 @@ class Brain:
         r.raise_for_status()
         return r.json()["message"]["content"]
 
+    def problem(self):
+        """Why no brain answered: a PROBLEMS name that tells the user what to do next."""
+        if not (keys.keys("AETHER_API_KEY") or keys.keys("GROQ_API_KEY")):
+            return "no_key"
+        codes = {e.response.status_code for e in self.errors if getattr(e, "response", None) is not None}
+        if not codes and any(isinstance(e, requests.ConnectionError | requests.Timeout) for e in self.errors):
+            return "no_internet"
+        return "bad_key" if codes & {401, 403} else "busy"
+
     def think(self, user_text):
         mem = "\n".join("- " + f for f in self.memory.recall(user_text)) or "- nothing yet"
         system = SYSTEM.format(name=self.cfg["name"], tools=TOOL_DOCS, memory=mem, howto=howto(user_text), screen=screen(),
@@ -131,8 +149,9 @@ class Brain:
         try:
             raw = self._chat([{"role": "system", "content": system}] + self.history)
         except requests.RequestException as e:
-            return {"say": "Mera dimaag offline hai. Internet ya Ollama check karo.", "actions": [], "expect_reply": False,
-                    "error": str(e)}
+            print("no brain:", e, flush=True)
+            kind = self.problem()
+            return {"say": PROBLEMS[kind], "actions": [], "expect_reply": False, "problem": kind}
         reply = parse_reply(raw)
         if reply.get("remember") or reply.get("forget"):
             self.memory.learn(reply.get("remember") or [], reply.get("forget") or [])

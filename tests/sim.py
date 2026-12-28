@@ -65,7 +65,7 @@ def speech(text, voice="hi-IN-MadhurNeural"):
 def main(real=False):
     cfg = json.loads((ROOT / "config.json").read_text(encoding="utf-8"))
     ears = Ears(cfg)
-    ears.stream.stop()  # no real mic: we feed the queue ourselves
+    # open_mic() is never called: we feed the queue ourselves
     kb = Path(tempfile.mkdtemp()) / "kb.json"
     kb.write_bytes((ROOT / cfg["kb_file"]).read_bytes())
     brain = Brain(cfg, Memory(kb))
