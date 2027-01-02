@@ -7,6 +7,7 @@ from pathlib import Path
 import requests
 
 import keys
+import routines
 import sound
 from doctor import PROBLEMS
 from memory import words
@@ -169,7 +170,7 @@ class Brain:
 
     def think(self, user_text):
         mem = "\n".join("- " + f for f in self.memory.recall(user_text)) or "- nothing yet"
-        system = SYSTEM.format(name=self.cfg["name"], tools=TOOL_DOCS, memory=mem, howto=howto(user_text), screen=screen(),
+        system = SYSTEM.format(name=self.cfg["name"], tools=TOOL_DOCS + "\nSaved routines: " + routines.names(), memory=mem, howto=howto(user_text), screen=screen(),
                                tabs=browser_tabs(), lessons="\n".join("- " + f["text"] for f in self.lessons.facts) if self.lessons and self.lessons.facts else "- none yet", sound={True: "playing", False: "silent"}.get(sound.playing(), "unknown"),
                                now=datetime.datetime.now().strftime("%A %d %B %Y, %I:%M %p"))
         self.history = (self.history + [{"role": "user", "content": user_text}])[-12:]
