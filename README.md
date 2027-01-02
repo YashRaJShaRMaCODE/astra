@@ -12,19 +12,36 @@ Open PowerShell and run:
 irm https://raw.githubusercontent.com/YashRaJShaRMaCODE/astra/main/install.ps1 | iex
 ```
 
-The installer sets up Python, downloads the offline wake-word model and voice, asks for your Aether API key (make one at [aether-yrs.vercel.app/keys](https://aether-yrs.vercel.app/keys)), adds Astra to the Start menu and to Windows startup, and starts her.
+The installer sets up Python, downloads the offline wake-word model and voice, asks for your Aether API key (make one at [aether-yrs.vercel.app/keys](https://aether-yrs.vercel.app/keys)), adds Astra to the Start menu and to Windows startup, and starts her. Run it again to update: your memory and `config.json` stay.
 
 ## Use
 
-- Astra starts with Windows. **Ctrl+Alt+A** turns her off (low beep) or on (high beep). Off means no mic and no RAM used.
+- Astra starts with Windows. **Ctrl+Alt+A** turns her off (low beep) or on (high beep). Off means no mic and no RAM used. Opening Astra from the Start menu also turns her on.
+- Click the orb to talk again; right-click it to turn her off.
 - Say **"Astra"** (or "Hey Astra", or "Jarvis"), or press **Ctrl+Alt+N**. A small orb appears at the bottom of the screen while she listens and hides when she is done.
 - Talk while you work. If she needs a detail she asks and keeps listening.
-- Risky actions (shutdown, restart, sending WhatsApp messages) wait for a spoken "haan".
+- Risky actions (shutdown, restart, lock, closing an app, PowerShell, WhatsApp messages) wait for a spoken "haan". The orb shows exactly what will run or be sent while she waits; silence or anything unclear means no.
 - **"Astra so jao"** / "chup raho" puts her to sleep: she ignores everything until **"Astra jaag jao"** or the hotkey.
 - She knows which window is in front: "ise band karo" closes it, "X search karo" on YouTube searches right there.
-- Something not working? Run `.venv\Scripts\python doctor.py` in `%LOCALAPPDATA%\Astra` for a plain-words checklist.
+- Something not working? The orb says what is wrong and what to do. For a full checklist run `.venv\Scripts\python doctor.py` in `%LOCALAPPDATA%\Astra`.
 
-Ring colours: purple idle, teal listening, pink speaking, orange working, red error.
+What the orb shows (each state has its own shape, so you never need the colour):
+
+| Orb | Means |
+|---|---|
+| purple ball | ready |
+| ring of dots | waking up |
+| ball with sound waves | listening |
+| three dots | thinking |
+| voice bars | speaking |
+| ball with a travelling arc | working |
+| tick | done |
+| yellow question mark | waiting for your "haan" or "na" |
+| moon | asleep |
+| red triangle | something went wrong |
+| crossed-out mic, Wi-Fi or key | no microphone, no internet, no working AI key |
+
+With Windows' "Animation effects" switched off, the orb stays still. With earphones on, it hides captions you can already hear, but always shows questions and problems.
 
 ## How she works
 
@@ -33,7 +50,8 @@ Ring colours: purple idle, teal listening, pink speaking, orange working, red er
 | Wake word | | [Vosk](https://github.com/alphacep/vosk-api) grammar spotting (any name, no training) |
 | Ears | Groq Whisper (if `GROQ_API_KEY` is set) | [faster-whisper](https://github.com/SYSTRAN/faster-whisper) |
 | Brain | Aether API (`AETHER_API_KEY`), then Groq | [Ollama](https://github.com/ollama/ollama) (`qwen2.5:3b`) |
-| Voice | [Kokoro](https://github.com/thewh1teagle/kokoro-onnx) on-device | edge-tts, then Piper |
+| Voice | edge-tts (online, no RAM) | Piper on-device. Optional: put [Kokoro](https://github.com/thewh1teagle/kokoro-onnx) in `models/kokoro` and set `"local_voice": true` (over 1 GB of RAM) |
+| Voice lock | | [WeSpeaker](https://huggingface.co/Wespeaker/wespeaker-voxceleb-resnet34-LM) ResNet34-LM (CC BY 4.0) on-device |
 | Hands | ~40 tools: apps, browser, keyboard, volume, screenshots, screen OCR, camera, PowerShell | same |
 
 With an Aether key every request counts against your Aether account, so usage shows up on the Aether usage page.
@@ -57,7 +75,7 @@ With an Aether key every request counts against your Aether account, so usage sh
 
 ```powershell
 py -3.12 -m venv .venv; .venv\Scripts\pip install -r requirements.txt ruff
-.venv\Scripts\python -m pytest -q tests/test_core.py
+.venv\Scripts\python -m pytest -q tests
 .venv\Scripts\ruff check .
 ```
 
@@ -68,3 +86,13 @@ py -3.12 -m venv .venv; .venv\Scripts\pip install -r requirements.txt ruff
 Built on open-source work: Vosk, faster-whisper, Ollama, edge-tts, Piper, miniaudio, PyAutoGUI, webrtcvad. Ideas studied from [pipecat](https://github.com/pipecat-ai/pipecat), [RealtimeSTT](https://github.com/KoljaB/RealtimeSTT), [openWakeWord](https://github.com/dscripka/openWakeWord), [Agent-S](https://github.com/simular-ai/Agent-S) and [Handy](https://github.com/cjpais/Handy). Each keeps its own license.
 
 MIT License. Built by [Yash Raj Sharma](https://yashrajsharma.is-a.dev).
+
+## Only your voice
+
+Say **"Astra, meri awaaz seekho"** and read five lines aloud. After that she ignores other people, the TV and songs. "Astra, voice lock hatao" turns it off. The voiceprint stays in `data/voice.npz` on your laptop. It is a filter, not a password: a good recording of you can pass it, so risky actions still ask first.
+
+## Learning from mistakes
+
+When you correct her ("ye nahi, Gmail bola tha") she writes herself a short rule in `data/lessons.json` and follows it next time. Delete a line there to make her forget it. Rules can never skip the question before a risky action.
+
+What you say, the titles of open windows and tabs (never private ones), and the memories and rules that matter are sent to the AI service that answers (Groq or Aether).

@@ -9,6 +9,8 @@ import urllib.parse
 import webbrowser
 from pathlib import Path
 
+import sound
+
 APPS = {
     "chrome": "chrome", "browser": "chrome", "edge": "msedge", "vscode": "code",
     "vs code": "code", "code": "code", "notepad": "notepad", "calculator": "calc",
@@ -62,8 +64,78 @@ def _browse(url, profile=""):
 def open_url(url, profile="", background=False):
     if background:
         _background(urllib.parse.urlparse(url if "://" in url else "https://" + url).netloc.removeprefix("www.").split(".")[0])
-    _browse(url if "://" in url else "https://" + url, profile)
-    return f"Opened {url}"
+    full = urllib.parse.urlparse(url if "://" in url else "https://" + url)
+    if not profile and full.path in ("", "/") and not full.query:  # just the site: show the tab that is already there
+        same = find_tabs(site(full.netloc))
+        if same and show_tab(same[0]):
+            return f"{url} pehle se khula tha, wahi tab dikhaya"
+    _browse(full.geturl(), profile)
+    return f"Opened {url} in a new tab"
+
+
+def site(host):
+    """mail.google.com -> gmail, www.youtube.com -> youtube: the word a tab title carries."""
+    special = {"mail.google.com": "gmail", "web.whatsapp.com": "whatsapp", "docs.google.com": "google docs", "drive.google.com": "google drive"}
+    parts = host.lower().split(":")[0].removeprefix("www.").split(".")
+    return special.get(".".join(parts), parts[0] if len(parts) < 3 else parts[-2])
+
+
+def tabs():
+    """Open Chrome/Edge tabs, the window in front first: [{"title", "tab", "window", "current"}]. Private windows are left out."""
+    import uiautomation as ui
+
+    found = []
+
+    def walk(node, win, depth=0):
+        for child in node.GetChildren():
+            if child.ControlType == ui.ControlType.TabItemControl:
+                title = re.sub(r" - (Audio (playing|muted)|Memory usage|Part of group).*$", "", child.Name)
+                found.append({"title": title, "tab": child, "window": win, "current": bool(child.GetSelectionItemPattern().IsSelected)})
+            elif depth < 14 and child.ControlType != ui.ControlType.DocumentControl:  # never walk through the page itself
+                walk(child, win, depth + 1)
+
+    with ui.UIAutomationInitializerInThread():
+        for win in ui.GetRootControl().GetChildren():  # top-level windows come front to back
+            if win.ClassName == "Chrome_WidgetWin_1" and re.search(r"(Google Chrome|Microsoft.? Edge)", win.Name) and not re.search("Incognito|InPrivate", win.Name):
+                walk(win, win)
+    return found
+
+
+def find_tabs(name):
+    want = re.findall(r"\w+", name.lower())
+    try:
+        return [t for t in tabs() if want and all(w in t["title"].lower() for w in want)]
+    except Exception as e:
+        print("tabs:", e, flush=True)
+        return []
+
+
+def show_tab(t):
+    """Bring a tab to the front; True only when it really is there, so keys never land in another window."""
+    import uiautomation as ui
+    with ui.UIAutomationInitializerInThread():
+        t["window"].SetActive()
+        t["tab"].GetSelectionItemPattern().Select()
+        time.sleep(0.3)
+        return ui.GetForegroundWindow() == t["window"].NativeWindowHandle and bool(t["tab"].GetSelectionItemPattern().IsSelected)
+
+
+def tab(action, name=""):
+    """focus|close one browser tab by a word from its title; close with name "front" closes the tab being looked at."""
+    if name.lower() in ("", "front", "this", "ye", "ise", "current"):
+        hits = [t for t in tabs() if t["current"]][:1]
+    else:
+        hits = find_tabs(name)
+    if not hits:
+        return f"{name or 'Browser'} tab nahi mila"
+    if action == "close" and len(hits) > 1:
+        return f"{len(hits)} tab milte hain, kaunsa band karu: " + " | ".join(t["title"][:40] for t in hits[:5])
+    if not show_tab(hits[0]):
+        return "Tab samne nahi mila"
+    if action == "close":
+        _keys().hotkey("ctrl", "w")
+        return f"Closed tab {hits[0]['title'][:40]}"
+    return f"Showing tab {hits[0]['title'][:40]}"
 
 
 def web_search(query, profile=""):
@@ -87,7 +159,7 @@ def youtube(query, profile="", background=False):
         import requests
         vid = re.search(r'"videoId":"([\w-]{11})"', requests.get(url, timeout=8, headers={"Accept-Language": "en"}).text)
         if vid:
-            _browse(f"https://www.youtube.com/watch?v={vid.group(1)}", profile)
+            _play(f"https://www.youtube.com/watch?v={vid.group(1)}", profile, background)
             return f"Playing {query} on YouTube"
     except Exception:  # offline or YouTube changed -> results page
         vid = None
@@ -95,9 +167,22 @@ def youtube(query, profile="", background=False):
     return f"YouTube results for {query}"
 
 
+def _play(url, profile, background):
+    """Play in the YouTube tab that is already open instead of piling up new ones."""
+    old = [] if profile or background else find_tabs("youtube")
+    if old and show_tab(old[0]):
+        k = _keys()
+        k.hotkey("ctrl", "l")
+        k.write(url)
+        k.press("enter")
+    else:
+        _browse(url, profile)
+
+
 def youtube_search(query, profile=""):
     """Search inside the YouTube tab that's already open (results list, nothing auto-plays); opens results if none."""
-    if "nahi mili" not in window("focus", "YouTube"):
+    old = find_tabs("youtube")
+    if old and show_tab(old[0]):
         k = _keys()
         time.sleep(0.4)
         k.press("esc")
@@ -159,7 +244,12 @@ def volume(direction, steps=5):
 
 
 def media(action):
-    """System media keys: work for Spotify, YouTube, any player."""
+    """System media keys: work for Spotify, YouTube, any player. Play and pause share one key, so look before pressing."""
+    on = sound.playing()
+    if on is False and action in ("pause", "stop"):
+        return "Pehle se ruka hua hai"
+    if on and action == "play":
+        return "Pehle se chal raha hai"
     key = {"play": "playpause", "pause": "playpause", "toggle": "playpause", "stop": "playpause",
            "next": "nexttrack", "previous": "prevtrack"}[action]
     _keys().press(key)
@@ -473,14 +563,57 @@ take_photo() - clicks a webcam photo | open_app("camera") - just opens camera | 
 web_answer(question) - LIVE internet answer: news, prices, scores, people, anything recent or unsure | news(topic) - headlines
 read_screen() - text on their screen ("is error ko samjhao") | look(question) - SEES the screen (images, icons, layout, "ye kya hai", "kaunsa button dabau") | clipboard() - what he copied
 whatsapp(name, message) - sends WhatsApp message | email(to, subject, body) - Gmail draft
+tab(action: focus|close, name) - ONE browser tab, by a word from its title in "Browser tabs"; name "front" = the tab they are looking at. "tab band karo" -> tab close, never close_app/window
 window(action: focus|minimize|maximize|close|minimize_all, name) - name "front" = the window in front - switch to / manage windows
 click(text, double) - clicks a visible button/link/icon by its text or a short description | scroll(direction: up|down, amount) - use these to finish any on-screen task step by step
 open_url/youtube take background=true when the user says "background me" / "peeche chalne do": it runs minimised. Default: open in front so they can see it."""
 
 
+def tool_name(action):
+    """The tool an action will run; the model sometimes writes "news(topic)"."""
+    return str(action.get("tool", "")).split("(")[0].strip()
+
+
+ASK = {"shutdown": "Pakka laptop band karu? Khula kaam save kar lo.", "restart_pc": "Pakka laptop restart karu? Khula kaam save kar lo.",
+       "lock_pc": "Pakka laptop lock karu?"}
+
+
+def details(text, limit=380):
+    """Exact text for the screen on one line; says so when it is too long to show whole."""
+    text = " ".join(str(text).split())
+    return text if len(text) <= limit else f"{text[:limit]}… (+{len(text) - limit} aur akshar)"
+
+
+def question(action):
+    """What to ask before a risky action: (spoken question, exact details to show on screen)."""
+    tool, args = tool_name(action), action.get("args") or {}
+    if tool == "whatsapp":
+        return f"Pakka {args.get('name', '')} ko ye WhatsApp bheju?", details(args.get("message", ""))
+    if tool == "close_app":
+        return f"Pakka {args.get('name', '')} band karu? Jo save nahi hai, wo chala jayega.", ""
+    if tool == "run_command":
+        return "Pakka ye command chalau? Screen pe dekh lo.", details(args.get("command", ""))
+    return ASK.get(tool, f"Pakka {tool.replace('_', ' ')} karu?"), details(", ".join(f"{k}: {v}" for k, v in args.items()))
+
+
+FAILED = re.compile(r"\bfailed: |^(Unknown tool|I can't open|I won't run)|(nahi mil[ai]|nahi dikha|khula hi nahi tha)\b")
+
+
+def trouble(tool, result):
+    """Plain words for a result that did not work, else ""."""
+    result = result.split(" (now in front")[0]
+    if not FAILED.search(result):
+        return ""
+    if result.startswith("Unknown tool"):
+        return "Ye kaam mujhe abhi nahi aata."
+    if " failed: " in result:  # raw error text belongs in the log
+        return f"{tool.replace('_', ' ').capitalize()} nahi ho paya. Ek baar phir bolo."
+    return result
+
+
 def execute(action, **extra):
     """Run one {"tool":..., "args":{...}} action. Returns a short result string."""
-    action["tool"] = str(action.get("tool", "")).split("(")[0].strip()  # model sometimes writes "news(topic)"
+    action["tool"] = tool_name(action)
     fn = TOOLS.get(action["tool"])
     if not fn:
         return f"Unknown tool {action.get('tool')}"
@@ -498,7 +631,7 @@ def execute(action, **extra):
     return result
 
 
-SCREEN_TOOLS = {"click", "open_app", "open_url", "youtube", "youtube_search", "web_search", "window", "press_keys", "type_text", "close_app"}
+SCREEN_TOOLS = {"tab", "click", "open_app", "open_url", "youtube", "youtube_search", "web_search", "window", "press_keys", "type_text", "close_app"}
 
 
 def front_title():
