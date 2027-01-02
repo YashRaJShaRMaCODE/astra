@@ -1,23 +1,29 @@
-"""Tiny native orb (Tkinter window, Pillow drawing): transparent, no taskbar button. Thread-safe via a queue."""
+"""Astra on the desktop (Tkinter window, Pillow drawing): transparent, no taskbar button. Thread-safe via a queue."""
 import ctypes
+import functools
 import math
 import queue
 import time
 import tkinter as tk
+from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageTk
 
 KEY = "#010203"  # painted pixels of this colour become see-through
-PANEL, INK = (20, 16, 32), (244, 240, 255)  # dark disc and light text: readable on any wallpaper
+PANEL, INK = (22, 18, 16), (250, 243, 234)  # dark disc and light text: readable on any wallpaper
 RED = (255, 105, 105)
 # Every state has its own shape as well as its own colour (see glyph()).
-COLORS = {"idle": (170, 120, 255), "loading": (175, 165, 205), "listening": (60, 230, 210), "thinking": (190, 130, 255),
-          "speaking": (255, 105, 170), "working": (255, 170, 70), "done": (110, 225, 140), "confirm": (255, 220, 90),
-          "asleep": (150, 150, 200), "error": RED, "no_mic": RED, "no_internet": RED, "no_key": RED}
+COLORS = {"idle": (206, 148, 100), "loading": (184, 172, 156), "listening": (116, 206, 190), "thinking": (150, 180, 214),
+          "speaking": (255, 206, 150), "working": (240, 165, 90), "done": (140, 205, 140), "confirm": (255, 220, 110),
+          "asleep": (158, 160, 180), "error": RED, "no_mic": RED, "no_internet": RED, "no_key": RED}
 PROBLEM = {"error", "no_mic", "no_internet", "no_key"}
 MOVING = {"loading", "listening", "thinking", "speaking", "working"}
 VOICED = {"speaking", "listening", "thinking", "working", "idle", "done"}  # captions you don't need with earphones on
-W, H, B = 320, 320, 46  # window and badge size in logical pixels; the badge sits in the bottom-right corner
+W, H, B, S = 320, 360, 88, 34  # window, portrait and sign in logical pixels; the portrait sits in the bottom-right corner
+G = 46  # the grid the signs are drawn on
+# Her face in each state: a row of assets/astra.webp. Speaking has four rows, quiet to loud.
+FRAME, LOOP = 168, 16
+FACE = {"idle": 0, "loading": 2, "listening": 1, "thinking": 2, "speaking": 6, "working": 6, "done": 4, "asleep": 5}  # the rest: 3, asking
 FADE = 0.16  # seconds to blend from one state to the next
 
 
@@ -60,7 +66,7 @@ def page(words, n, limit=130):
 
 def glyph(d, state, t, amp, u):
     """Draw one state's sign. d draws in pixels, u is pixels per logical unit, (0, 0) is the badge centre."""
-    c, mid = COLORS[state], B / 2
+    c, mid = COLORS[state], G / 2
 
     def dim(k):
         return tuple(int(p + (v - p) * k) for v, p in zip(c, PANEL))
@@ -137,22 +143,55 @@ def glyph(d, state, t, amp, u):
 
 
 def badge(state, t=0.0, amp=0.0, scale=1.0):
-    """One frame of the orb: smooth inside, hard-edged outside (a colour-key window can't blend its rim)."""
-    n, up = round(B * scale), 4
-    im = Image.new("RGB", (n * up, n * up), PANEL)
-    d = ImageDraw.Draw(im)
-    glyph(d, state, t, amp, n * up / B)
-    d.ellipse([0, 0, n * up - 1, n * up - 1], outline=COLORS[state], width=round((2.6 if state in PROBLEM else 1.6) * scale * up))
-    im = im.resize((n, n), Image.LANCZOS)
-    disc = Image.new("1", (n, n))
-    ImageDraw.Draw(disc).ellipse([0, 0, n - 1, n - 1], fill=1)
+    """One frame: her face in a round window with the state's sign on its rim.
+    Smooth inside, hard-edged outside (a colour-key window can't blend its rim)."""
+    n, s, up = round(B * scale), round(S * scale), 4
+    step = int(t * 10) % (2 * LOOP - 2) if state in MOVING else 0  # there and back, so the loop has no jump
+    row = FACE.get(state, 3) + (min(3, int(amp * 4)) if state == "speaking" else 0)
     out = Image.new("RGB", (n, n), KEY)
-    out.paste(im, mask=disc)
+    out.paste(disc(face(row, min(step, 2 * LOOP - 2 - step), n), COLORS[state], 2 * scale), mask=round_mask(n))
+    if state != "idle":
+        sign = Image.new("RGB", (s * up, s * up), PANEL)
+        glyph(ImageDraw.Draw(sign), state, t, amp, s * up / G)
+        sign = disc(sign.resize((s, s), Image.LANCZOS), COLORS[state], (2.2 if state in PROBLEM else 1.4) * scale)
+        out.paste(sign, (n - s, n - s), round_mask(s))
     return out
 
 
+@functools.cache
+def sheet():
+    return Image.open(Path(__file__).parent / "assets" / "astra.webp").convert("RGB")
+
+
+@functools.lru_cache(200)
+def face(row, col, n):
+    x, y = col * FRAME, row * FRAME
+    return sheet().resize((n, n), Image.LANCZOS, (x, y, x + FRAME, y + FRAME))
+
+
+@functools.lru_cache(16)
+def round_mask(n):
+    m = Image.new("1", (n, n))
+    ImageDraw.Draw(m).ellipse([0, 0, n - 1, n - 1], fill=1)
+    return m
+
+
+@functools.lru_cache(64)
+def rim(n, width):
+    """A smooth ring, as a mask."""
+    m = Image.new("L", (n * 4, n * 4))
+    ImageDraw.Draw(m).ellipse([0, 0, n * 4 - 1, n * 4 - 1], outline=255, width=round(width * 4))
+    return m.resize((n, n), Image.LANCZOS)
+
+
+def disc(im, color, width):
+    im = im.copy()
+    im.paste(color, (0, 0, *im.size), rim(im.width, width))
+    return im
+
+
 class Orb:
-    def __init__(self, on_click, on_quit):
+    def __init__(self, on_click, on_quit, on_plan):
         ctypes.windll.user32.SetProcessDPIAware()  # sharp on 125-200 % screens; pyautogui would switch it on later anyway
         self.root = tk.Tk()
         self.root.withdraw()
@@ -166,6 +205,7 @@ class Orb:
         self.pic = self.cv.create_image(0, 0, anchor="se")
         self.menu = tk.Menu(self.root, tearoff=False)
         self.menu.add_command(label="Listen now", command=on_click)
+        self.menu.add_command(label="My plan", command=on_plan)
         self.menu.add_command(label="Turn Astra off", command=on_quit)
         self.cv.bind("<Button-1>", lambda _e: on_click())
         self.cv.bind("<Button-3>", lambda e: self.menu.tk_popup(e.x_root, e.y_root))

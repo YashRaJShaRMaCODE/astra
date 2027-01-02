@@ -1,6 +1,6 @@
 # Astra
 
-A voice agent for your Windows laptop. Say **"Astra"**, tell her what you want in Hindi, English or Hinglish, and she does it: opens apps and sites, plays music, types for you, reads your screen, takes notes, sets reminders, runs PowerShell, and remembers what matters to you.
+A voice agent for your Windows laptop. Say **"Astra"**, tell her what you want in Hindi, English or Hinglish, and she does it: opens apps and sites, plays music, types for you, reads your screen, takes notes, runs your own routines, reminds you, runs PowerShell, and remembers what matters to you.
 
 Astra is part of the [Aether](https://aether-yrs.vercel.app) family: chat in the browser, talk to Astra on your desktop, one account and one API key for both.
 
@@ -17,19 +17,22 @@ The installer sets up Python, downloads the offline wake-word model and voice, a
 ## Use
 
 - Astra starts with Windows. **Ctrl+Alt+A** turns her off (low beep) or on (high beep). Off means no mic and no RAM used. Opening Astra from the Start menu also turns her on.
-- Click the orb to talk again; right-click it to turn her off.
-- Say **"Astra"** (or "Hey Astra", or "Jarvis"), or press **Ctrl+Alt+N**. A small orb appears at the bottom of the screen while she listens and hides when she is done.
+- Click her picture to talk again; right-click it for your plan or to turn her off.
+- Say **"Astra"** (or "Hey Astra", or "Jarvis"), or press **Ctrl+Alt+N**. She appears at the bottom corner of the screen while she listens and hides when she is done.
 - Talk while you work. If she needs a detail she asks and keeps listening.
 - Risky actions (shutdown, restart, lock, closing an app, PowerShell, WhatsApp messages) wait for a spoken "haan". The orb shows exactly what will run or be sent while she waits; silence or anything unclear means no.
 - **"Astra so jao"** / "chup raho" puts her to sleep: she ignores everything until **"Astra jaag jao"** or the hotkey.
 - She knows which window is in front: "ise band karo" closes it, "X search karo" on YouTube searches right there.
+- **Routines**: "jab main bolu kaam shuru, to VS Code kholo aur gaana chalao". From then on "kaam shuru karo" does both.
+- **Reminders**: "har ghante paani yaad dilana", "20 minute baad chai". They survive a restart. "Paani wala reminder band karo" stops one.
+- "Mera din kya hai" reads out what is saved; "is hafte kya kiya" counts what she did. Only the names of the jobs are counted, on your laptop.
 - Something not working? The orb says what is wrong and what to do. For a full checklist run `.venv\Scripts\python doctor.py` in `%LOCALAPPDATA%\Astra`.
 
-What the orb shows (each state has its own shape, so you never need the colour):
+What the sign beside her face means (each has its own shape, so you never need the colour):
 
-| Orb | Means |
+| Sign | Means |
 |---|---|
-| purple ball | ready |
+| no sign | ready |
 | ring of dots | waking up |
 | ball with sound waves | listening |
 | three dots | thinking |
@@ -42,6 +45,12 @@ What the orb shows (each state has its own shape, so you never need the colour):
 | crossed-out mic, Wi-Fi or key | no microphone, no internet, no working AI key |
 
 With Windows' "Animation effects" switched off, the orb stays still. With earphones on, it hides captions you can already hear, but always shows questions and problems.
+
+## Free and Pro
+
+Everything above is free, with up to 3 routines and 3 repeating reminders. Pro takes those two limits away and lets a routine run by itself at a set time each day. A new Aether key starts with 14 days of Pro, no card asked. When Pro ends nothing is deleted: the first 3 of each keep working and the rest wait.
+
+Your Aether account decides the plan. Right-click her and choose "My plan" to see it.
 
 ## How she works
 

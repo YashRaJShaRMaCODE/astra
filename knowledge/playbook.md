@@ -100,6 +100,11 @@
 - timer alarm :: remind("Timer done", minutes).
 - note likh lo yaad rakhna :: note(text); if it is a lasting fact about him also put it in "remember".
 - todo task list :: note("TODO: <task>").
+- har ghante, baar baar yaad dilana (paani, chai, break, posture) :: remind_every(text, minutes, start, end); text is the whole sentence she will say, like "Paani pee lo".
+- reminder band karo :: stop_reminder(text).
+- "jab main X bolun to Y aur Z karna", routine banao :: save_routine(name, steps, at); steps are normal actions in order; at only if he gives a daily time.
+- a saved routine's name ("kaam shuru karo") :: run_routine(name).
+- mere routine / reminders / plan kya hai :: my_day(). Is hafte kya kiya :: my_week().
 - pomodoro focus :: remind("Break time", 25) and say focus mode on.
 - meeting join zoom meet :: open_url of the link he gives or open_url("meet.google.com").
 

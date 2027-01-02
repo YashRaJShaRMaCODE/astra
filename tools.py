@@ -10,6 +10,7 @@ import webbrowser
 from pathlib import Path
 
 import sound
+from routines import forget_routine, my_day, my_week, remind, remind_every, run_routine, save_routine, stop_reminder
 
 APPS = {
     "chrome": "chrome", "browser": "chrome", "edge": "msedge", "vscode": "code",
@@ -279,11 +280,6 @@ def note(text, notes_file="~/Documents/astra_notes.md"):
     return "Note saved"
 
 
-def remind(text, minutes, notify=print):
-    threading.Timer(float(minutes) * 60, notify, args=(f"Reminder: {text}",)).start()
-    return f"I'll remind you in {minutes} minutes"
-
-
 def run_command(command):
     out = subprocess.run(["powershell", "-NoProfile", "-Command", command],
                          capture_output=True, text=True, timeout=60, check=False)
@@ -550,13 +546,17 @@ def scroll(direction="down", amount=5):
 TOOLS = {f.__name__: f for f in (click, scroll, look, open_app, open_url, web_search, lookup, calc, weather, youtube, youtube_search, type_text, press_keys,
                                  volume, media, brightness, screenshot, note, remind, run_command, close_app,
                                  lock_pc, shutdown, take_photo, system_status, open_path, wifi, sleep_pc, restart_pc,
-                                 web_answer, news, read_screen, clipboard, whatsapp, email, window)}
+                                 web_answer, news, read_screen, clipboard, whatsapp, email, window,
+                                 save_routine, run_routine, forget_routine, remind_every, stop_reminder, my_day, my_week)}
 
 TOOL_DOCS = "Browser tools take optional profile=<Chrome profile name>; leave it empty for the default profile. Profiles: " + ", ".join(sorted(set(chrome_profiles().values()))) + """
 open_app(name) | open_url(url, profile) | web_search(query, profile) - opens Google | lookup(query) - Wikipedia facts so YOU can answer aloud | calc(expression) - exact math | weather(city) | youtube(query, profile, background) - PLAYS the top video; songs/artists/"X chalao" | youtube_search(query) - "YouTube pe X search karo": types X in the YouTube tab already open, shows results, plays nothing
 type_text(text) - types into the focused window | press_keys(keys) e.g. "ctrl+s"
 volume(direction: up|down|mute, steps)
-brightness(direction: up|down, percent) | media(action: play|pause|next|previous) - control music/videos, band/stop/ruko (also "गाना बंद करो") -> pause (never volume mute), chalao/play -> play, agla/next -> next, pichhla -> previous | screenshot() | note(text) | remind(text, minutes)
+brightness(direction: up|down, percent) | media(action: play|pause|next|previous) - control music/videos, band/stop/ruko (also "गाना बंद करो") -> pause (never volume mute), chalao/play -> play, agla/next -> next, pichhla -> previous | screenshot() | note(text) | remind(text, minutes) - once
+remind_every(text, minutes, start, end) - again and again between two clock times: "har ghante paani yaad dilana" -> remind_every("Paani pi lo", 60, "09:00", "21:00"). text is the exact short line you will say, warm and in their language | stop_reminder(text)
+save_routine(name, steps, at) - ONE line that does several jobs: "jab main bolu kaam shuru, to VS Code kholo aur gaana chalao" -> name "kaam shuru", steps [{"tool": "open_app", "args": {"name": "vs code"}}, {"tool": "youtube", "args": {"query": "focus music", "background": true}}]. at "09:00" only if they want it daily at a time by itself; else "" | run_routine(name) - whenever they say a saved routine's name | forget_routine(name)
+my_day() - their saved routines, reminders and plan | my_week() - how much you did for them this week
 run_command(command) - PowerShell; use it for ANY laptop task no other tool covers (files, settings, wifi, bluetooth, brightness, apps) [needs permission] | close_app(name) - closes an app right away when they ask
 lock_pc() | shutdown() | restart_pc() | sleep_pc()
 take_photo() - clicks a webcam photo | open_app("camera") - just opens camera | close_app("camera") - closes it (never open to close) | system_status() - battery, CPU, RAM | open_path(name) - folders like downloads/documents or any file by name | wifi(state: on|off)
@@ -596,7 +596,7 @@ def question(action):
     return ASK.get(tool, f"Pakka {tool.replace('_', ' ')} karu?"), details(", ".join(f"{k}: {v}" for k, v in args.items()))
 
 
-FAILED = re.compile(r"\bfailed: |^(Unknown tool|I can't open|I won't run)|(nahi mil[ai]|nahi dikha|khula hi nahi tha)\b")
+FAILED = re.compile(r"\bfailed: |^(Unknown tool|I can't open|I won't run)|^(Free plan|Routine ke liye)|(nahi mil[ai]|nahi dikha|khula hi nahi tha)\b")
 
 
 def trouble(tool, result):

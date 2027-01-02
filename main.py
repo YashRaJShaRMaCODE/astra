@@ -8,6 +8,7 @@ import sys
 import threading
 import time
 import traceback
+import webbrowser
 import winsound
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -18,6 +19,8 @@ os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")  # before numpy: otherwise it
 import numpy as np
 import sounddevice as sd
 
+import plan
+import routines
 import sound
 import tools
 import voiceid
@@ -151,18 +154,48 @@ def on_earphones():
         return False
 
 
-def notify(ears):
-    def tell(msg):  # a reminder can come while the orb is hidden: show it, then tidy up
-        if talking.is_set():
-            say(msg, ears)
-            return
-        orb.show()
-        orb.captions = True  # a reminder is worth reading too
-        say(msg, ears)
+def speak_up(msg, ears, steps=()):
+    """She starts it herself (a reminder, a daily routine): show the orb, say it, do the safe steps, tidy up."""
+    orb.show()
+    orb.captions = True  # worth reading too
+    say(msg, ears)
+    held = []
+    _, wrong = act(steps, lambda action: held.append(tools.tool_name(action)))  # nobody said yes: risky steps wait
+    if held:
+        wrong = f"{', '.join(held).replace('_', ' ')} maine nahi kiya, uske liye tumhari haan chahiye."
+    if wrong:
+        say(wrong, ears, tone(wrong))
+    time.sleep(5)
+    if not talking.is_set():
+        orb.hide()
+
+
+def keep_time(ears):
+    """One pass of the clock. Waits for a chat to end; while she sleeps only the reminders set for one time speak."""
+    if talking.is_set():
+        return
+    lines, runs = routines.due()
+    if asleep.is_set():
+        lines, runs = [m for m in lines if m.startswith("Reminder: ")], []
+    elif news := plan.news():
+        lines.append(news)
+    for msg in lines:
+        speak_up(msg, ears)
+    for name, steps in runs:
+        speak_up(f"{name} ka time ho gaya.", ears, steps)
+
+
+def clock_loop(ears):
+    checked = 0.0
+    while True:
+        try:
+            if time.time() - checked > 12 * 3600:
+                checked = time.time()
+                plan.refresh(cfg["llm"]["aether_url"])
+            keep_time(ears)
+        except Exception:  # a broken reminder must not stop the next one
+            traceback.print_exc()
         time.sleep(5)
-        if not talking.is_set():
-            orb.hide()
-    return tell
 
 
 GREETINGS = {"wake", "up", "utho", "uth", "jaago", "वेक", "अप", "उठो", "hey", "hi", "he", "k", "ok", "okay", "hello", "o", "के", "हे", "है", "ओके", "हाय", "ए"}
@@ -270,21 +303,11 @@ def converse(ears, brain, trusted=False, sure=False, alone=False):
             problem(reply["problem"], ears)
             return
         cut = say(reply["say"], ears)
-        results, wrong = [], ""
-        for action in reply["actions"]:
-            tool = tools.tool_name(action)
-            if tool in CONFIRM and not confirmed(action, ears):
-                continue
-            orb.set_state("working", tool.replace("_", " ").capitalize() + "…")
-            results.append(tools.execute(action, notify=notify(ears), notes_file=cfg["notes_file"]))
-            if tool not in ANSWER_TOOLS and (bad := tools.trouble(tool, results[-1])):
-                wrong = bad
-                orb.set_state("error", bad)
-            else:
-                orb.set_state("done", results[-1].split(" (now in front")[0] if tool not in ANSWER_TOOLS else "")
+        actions = routines.expand(reply["actions"])
+        results, wrong = act(actions, lambda action: confirmed(action, ears))
         if results:
             print("results:", results, flush=True)
-            if any(a.get("tool") in ANSWER_TOOLS for a in reply["actions"]):  # turn raw data into a spoken answer
+            if any(a.get("tool") in ANSWER_TOOLS for a in actions):  # turn raw data into a spoken answer
                 orb.set_state("thinking", "…")
                 answer = brain.think("[tool results] " + "; ".join(results) + " -> answer me now, no actions.")
                 if "problem" in answer:
@@ -294,10 +317,33 @@ def converse(ears, brain, trusted=False, sure=False, alone=False):
             else:
                 brain.tell("; ".join(results))
         if wrong:  # she already said "kar rahi hoon": own up when it did not work
-            say(wrong, ears, "error")
+            say(wrong, ears, tone(wrong))
         first, trusted = cut, trusted or cut  # cut off mid-sentence: listen again, keeping what they already said
         if not (reply.get("expect_reply") or cut):
             return
+
+
+def tone(wrong):
+    """The free plan ending somewhere is not an error."""
+    return "speaking" if wrong.startswith("Free plan") else "error"
+
+
+def act(actions, may):
+    """Do the jobs in order; risky ones only if may(action) says so. Returns (results, what went wrong in plain words)."""
+    results, wrong = [], ""
+    for action in actions:
+        tool = tools.tool_name(action)
+        if tool in CONFIRM and not may(action):
+            continue
+        orb.set_state("working", tool.replace("_", " ").capitalize() + "…")
+        results.append(tools.execute(action, notes_file=cfg["notes_file"]))
+        if tool not in ANSWER_TOOLS and (bad := tools.trouble(tool, results[-1])):
+            wrong = bad
+            orb.set_state(tone(bad), bad)
+        else:
+            orb.set_state("done", results[-1].split(" (now in front")[0] if tool not in ANSWER_TOOLS else "")
+            routines.count(tool)
+    return results, wrong
 
 
 def confirmed(action, ears):
@@ -314,7 +360,7 @@ def confirmed(action, ears):
     return False
 
 
-ANSWER_TOOLS = {"run_command", "lookup", "weather", "system_status", "calc", "web_answer", "news", "read_screen", "clipboard", "look"}
+ANSWER_TOOLS = {"run_command", "lookup", "weather", "system_status", "calc", "web_answer", "news", "read_screen", "clipboard", "look", "my_day", "my_week"}
 MODS = {"alt": 1, "ctrl": 2, "shift": 4, "win": 8}
 
 
@@ -388,6 +434,7 @@ def run():
     text = ready_text(hotkey)
     orb.set_state("idle", text, force=True)
     time.sleep(2.5 + 2 * text.count("\n"))
+    threading.Thread(target=clock_loop, args=(ears,), daemon=True).start()
     while True:
         try:
             orb.hide()
@@ -439,7 +486,8 @@ if __name__ == "__main__":
     ctypes.windll.kernel32.CreateMutexW(None, False, "VoiceBuddySingleInstance")
     if ctypes.windll.kernel32.GetLastError() == 183:  # ERROR_ALREADY_EXISTS: already running
         sys.exit(0)
-    orb = Orb(on_click=manual.set, on_quit=lambda: orb.quit())
+    orb = Orb(on_click=manual.set, on_quit=lambda: orb.quit(),
+              on_plan=lambda: webbrowser.open(plan.page() or cfg["llm"]["aether_url"].rstrip("/") + "/astra#pro"))
     threading.Thread(target=run, daemon=True).start()
     orb.run()
     os._exit(0)  # turned off from the menu: leave at once, or audio threads can crash on the way out and look like an error
